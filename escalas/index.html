@@ -3467,7 +3467,7 @@ function render() {
   if (ehAdmin() && UI.rota === 'diaria') { UI.rota = 'painel'; try { history.replaceState(null, '', '#painel'); } catch (e) { } }
   const nomeRota = r => (ROTAS.find(x => x[0] === r) || [0, r])[1];
   const grupos = GRUPOS_MENU.map(([t, c]) => [t, c.filter(r => rotaPermitida(r) && !(r === 'diaria' && ehAdmin()))]).filter(g => g[1].length);
-  const quem = S.modo === 'nuvem' && S.pronto && !S.precisaLogin ? '<div class="nav-quem"><b>' + esc(ehAdmin() ? 'Administrador' : (S.usuarioNome || 'Funcionário')) + '</b><span>' + (ehAdmin() ? 'acesso completo' : 'acesso de funcionário') + '</span></div>' : '';
+  const quem = S.modo === 'nuvem' && S.pronto && !S.precisaLogin ? '<div class="nav-quem"><b>' + esc(ehAdmin() ? 'Administrador' : (S.usuarioNome || 'Funcionário')) + '</b><span>' + (ehAdmin() ? 'acesso completo' : 'acesso de funcionário') + '</span><button class="btn sm" data-act="sairNuvem" style="margin-top:6px;width:100%">Sair deste aparelho</button></div>' : '';
   document.getElementById('nav').innerHTML = !S.pronto || S.precisaLogin ? '' : grupos.map(([titulo, chaves]) => '<div class="nav-g">' + titulo + '</div>' + chaves.map(k => { const r = ROTAS.find(x => x[0] === k); return '<a href="#' + k + '" class="' + (UI.rota === k ? 'on' : '') + '" title="' + (r ? r[1] : k) + '">' + ic(k) + '<span class="nav-t">' + (r ? r[1] : k) + '</span></a>'; }).join('')).join('') + quem;
   document.getElementById('topTitle').textContent = (ROTAS.find(r => r[0] === UI.rota) || [0, ''])[1];
   atualizarStatus();
