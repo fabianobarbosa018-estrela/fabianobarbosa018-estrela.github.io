@@ -454,12 +454,12 @@
       .det{font-size:16px;color:#4b5563}
       .crit{font-size:13px;color:#6b7280;margin-top:18px}
       @media print{.barra{display:none}.folha{margin:0;border-width:4px}@page{size:A4 portrait;margin:14mm}}`;
-    const corpo = `<div class="folha"><img src="${logo}" alt="Hotel Fazenda Oásis">
+    const corpo = `<div class="folha"><img src="${logo}" alt="${((window.EMPRESA_ATUAL&&window.EMPRESA_ATUAL.nome)||'Hotel Fazenda Oásis')}">
       <div class="rot">Funcionário destaque de ${esc(mesNome(mes))}</div>
       <div class="nome">${esc(nome)}</div>
       <div class="det">${esc(reg.setorNome || '')}</div>
       <div class="crit">${esc(criterioTexto(reg.criterio))}</div>
-      <div class="crit" style="margin-top:6px">Hotel Fazenda Oásis</div></div>`;
+      <div class="crit" style="margin-top:6px">${((window.EMPRESA_ATUAL&&window.EMPRESA_ATUAL.nome)||'Hotel Fazenda Oásis')}</div></div>`;
     const pagina = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Funcionário destaque</title><style>${estilo}</style></head><body><div class="barra"><button onclick="window.print()">Imprimir ou salvar PDF</button><button onclick="window.close()">Fechar</button></div>${corpo}</body></html>`;
     const win = window.open('', '_blank');
     if (!win) { AV.msg = 'O navegador bloqueou a nova janela. Permita pop-ups para este site e tente de novo.'; AV.msgErro = true; render(); return; }
@@ -547,7 +547,7 @@
           <thead><tr><th style="${th}">Posição</th><th style="${th}">Funcionário</th><th style="${th}">Setor</th><th style="${th}">Registros</th><th style="${th}">Descontos</th><th style="${th}">Final</th></tr></thead>
           <tbody>${linhas}</tbody>
         </table>
-        <p style="margin:16px 0 0;font-size:11px;color:#6b7280">Documento confidencial, de uso restrito à administração do Hotel Fazenda Oásis. A pontuação é calculada automaticamente a partir dos registros do mês.</p>
+        <p style="margin:16px 0 0;font-size:11px;color:#6b7280">Documento confidencial, de uso restrito à administração do ${((window.EMPRESA_ATUAL&&window.EMPRESA_ATUAL.nome)||'Hotel Fazenda Oásis')}. A pontuação é calculada automaticamente a partir dos registros do mês.</p>
       </div>`;
     // Abre uma página própria com o resultado: a impressão direta não funciona no app instalado do celular
     const logo = new URL('logo.png', location.href).href;
