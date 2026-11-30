@@ -520,14 +520,31 @@
   /* Pagamento já baixado (recibo assinado): só ver ou emitir o recibo, sem reenviar link */
   root.reciboBotoesPago = function (mes, pid, loteId, l) {
     const r = (l.recibos || {})[loteId];
-    return `<button class="btn sm" data-act="rcbAbrir" data-pid="${esc2(pid)}" data-lote="${esc2(loteId)}">${r ? 'Ver recibo assinado' : 'Emitir recibo'}</button>`;
+    if (r) return `<button class="btn sm" data-act="rcbAbrir" data-pid="${esc2(pid)}" data-lote="${esc2(loteId)}">Ver recibo assinado</button>`;
+    return `<button class="btn sm" data-act="rcbJaPago" data-pid="${esc2(pid)}" data-lote="${esc2(loteId)}">Ver recibo</button>`;
   };
+
+  /* Pagamento já feito: emite o recibo com o valor e a data pagos, sem nova assinatura */
+  async function emitirJaPago(mes, pid, loteId) {
+    const rec = montarLanc(mes, pid, loteId);
+    if (!rec) return toast('Pagamento não encontrado.');
+    const atual = S.servicos[servKey(mes, pid)] || {};
+    const x = servListaDia(atual).find(y => y.id === String(loteId).slice(5));
+    const recibo = Object.assign({}, rec, {
+      numero: numeroRec(mes, pid, loteId), modalidade: MOD_MANUAL, em: agoraISO(),
+      dataPagamento: (x && x.data) || hojeISO(), assinadoPor: rec.prestador.nome, assinatura: null, liquido: rec.saldo
+    });
+    await servSalvar(mes, pid, { recibos: Object.assign({}, atual.recibos || {}, { [loteId]: recibo }) });
+    render();
+    verRecibo(mes, pid, loteId, recibo);
+  }
   root.reciboSincronizarMes = sincronizarMes;
 
   root.reciboAcao = function (el) {
     const act = el.dataset.act;
     if (act === 'rcbAbrir') return abrir(UI.servMes, el.dataset.pid, el.dataset.lote);
     if (act === 'rcbWhats') return enviarWhats(UI.servMes, el.dataset.pid, el.dataset.lote, el);
+    if (act === 'rcbJaPago') return emitirJaPago(UI.servMes, el.dataset.pid, el.dataset.lote);
   };
   root.reciboMontar = montar;
 })(window);
