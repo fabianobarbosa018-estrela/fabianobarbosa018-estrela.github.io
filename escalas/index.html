@@ -2972,6 +2972,10 @@ async function servDiaSalvar(el) {
   const valor = r2((w.querySelector('#diaValor') || {}).value || 0), data = (w.querySelector('#diaData') || {}).value || '';
   if (!(valor > 0)) return toast('Informe um valor maior que zero.');
   if (!data) return toast('Informe a data do pagamento.');
+  // Não aceita pagar mais que o saldo do diarista (evita saldo negativo)
+  const cc = servCalc(mes, pid), pgc = cc.pagos && cc.pagos[0];
+  const saldoAtual = pgc ? r2((pgc.valor || 0) - (pgc.valorPago || 0)) : 0;
+  if (valor > saldoAtual + 0.004) return toast('O valor passa do saldo (R$ ' + servMoeda(Math.max(0, saldoAtual)) + '). Ajuste o valor.');
   fecharModal(w);
   const nome = _capNome((S.prestadores.find(x => x.id === pid) || {}).nome || '');
   try { const atual = S.servicos[servKey(mes, pid)] || {}; const lista = servListaDia(atual).slice(); lista.push({ id: 'p' + Date.now(), valor: r2(valor), data, status: 'pendente' }); await servSalvar(mes, pid, { pagosDia: lista }); log('servicos', 'Pagamento lançado (aguardando assinatura): ' + nome + ' · ' + mes + ' · R$ ' + servMoeda(valor)); } catch (e) { }
@@ -6057,7 +6061,7 @@ Store.init();
 <script src="modulos.js?v=7"></script>
 <script src="ordens.js?v=12"></script>
 <script src="rescisao.js?v=1"></script>
-<script src="recibo.js?v=20"></script>
+<script src="recibo.js?v=21"></script>
 <script src="rh.js?v=1812a"></script>
 <script src="avaliacao.js?v=9"></script>
 </body>

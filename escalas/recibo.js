@@ -445,8 +445,13 @@
       liquido: d.liquido, liquidoLote: d.liquidoLote, jaPago: d.jaPago, prestador: d.prestador, diasLote: d.diasLote, servicoAPagar: d.servicoAPagar, diasPend: d.diasPend
     };
     const chave = loteId === 'mesd' ? 'mesd_' + Date.now() : loteId;
-    // Diarista (mesd): baixa só o saldo assinado (d.liquido), não o líquido total do mês
-    const valPago = loteId === 'mesd' ? d.liquido : d.liquidoLote;
+    // Diarista (mesd): baixa só o saldo assinado (d.liquido), limitado ao saldo atual para não gerar negativo
+    let valPago = loteId === 'mesd' ? d.liquido : d.liquidoLote;
+    if (loteId === 'mesd') {
+      const cc = servCalc(mes, pid), pgc = cc.pagos && cc.pagos[0];
+      const saldoAgora = pgc ? r2((pgc.valor || 0) - (pgc.valorPago || 0)) : 0;
+      valPago = r2(Math.min(valPago, Math.max(0, saldoAgora)));
+    }
     const patch = String(loteId).indexOf('lanc:') === 0 ? servBaixaLanc(atual, loteId, valPago, isoLocal(quando)) : servPatchPagar(atual, loteId, valPago, isoLocal(quando));
     const recibos = Object.assign({}, atual.recibos || {}, { [chave]: recibo });
     const links = Object.assign({}, atual.recibosLink || {}); delete links[loteId];
