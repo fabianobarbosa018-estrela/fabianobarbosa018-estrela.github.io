@@ -2607,7 +2607,7 @@ function servCalc(mes, pid) {
   const pagos = lotes.map((x, i) => {
     if (listaDia) { const soma = r2(listaDia.reduce((a, y) => a + (+y.valor || 0), 0)); return { id: x.id, nome: x.nome, de: x.de, ate: x.ate, pct: 0, valor: valores[i], data: '', pago: listaDia.length > 0, valorPago: listaDia.length ? soma : undefined, pagamentos: listaDia }; }
     const o = pg[x.id] || {};
-    return { id: x.id, nome: x.nome, de: x.de, ate: x.ate, pct: pctDe(x), valor: valores[i], data: o.data || x.dataPadrao || '', pago: !!o.pago, valorPago: o.valorPago != null ? r2(o.valorPago) : undefined };
+    return { id: x.id, nome: x.nome, de: x.de, ate: x.ate, pct: pctDe(x), valor: valores[i], data: o.data || x.dataPadrao || '', pago: !!o.pago, valorPago: o.valorPago != null ? r2(o.valorPago) : undefined, pagoEm: o.pagoEm || '' };
   });
   const bruto = r2(gg.reduce((a, v) => a + v, 0));
   const liquido = r2(valores.reduce((a, v) => a + v, 0));
