@@ -502,6 +502,12 @@
     const aguarda = pend ? `<span class="small muted">Link enviado · aguardando assinatura</span>` : '';
     return aguarda + btnAbrir + `<button class="btn sm pri" data-act="rcbWhats" data-pid="${esc2(pid)}" data-lote="${esc2(loteId)}">${pend ? 'Reenviar WhatsApp' : 'Enviar pelo WhatsApp'}</button>`;
   };
+
+  /* Pagamento já baixado (recibo assinado): só ver ou emitir o recibo, sem reenviar link */
+  root.reciboBotoesPago = function (mes, pid, loteId, l) {
+    const r = (l.recibos || {})[loteId];
+    return `<button class="btn sm" data-act="rcbAbrir" data-pid="${esc2(pid)}" data-lote="${esc2(loteId)}">${r ? 'Ver recibo assinado' : 'Emitir recibo'}</button>`;
+  };
   root.reciboSincronizarMes = sincronizarMes;
 
   root.reciboAcao = function (el) {
