@@ -2862,7 +2862,7 @@ function servAjustes(mes, pid) {
     <div class="mbd">${valorBloco}
       ${bloco('extras', 'Serviços extras', 'Adicionar serviço extra')}
       ${bloco('adiant', 'Adiantamentos', 'Adicionar adiantamento')}
-      ${bloco('descontos', 'Descontos', 'Adicionar desconto')}
+      ${grupoDe(p) === 'diaria' ? '' : bloco('descontos', 'Descontos', 'Adicionar desconto')}
       <div class="mt"><b>Lotes de pagamento</b><div class="small muted">Data e % desta pessoa em cada lote. Cada desconto mostra o lote ao qual está vinculado.</div>${lotesBloco}</div>
       ${c.descSobra > 0 ? `<div class="alert w mt"><span class="ic">i</span><div>Descontos de R$ ${servMoeda(c.descSobra)} não couberam no saldo dos lotes e ficaram pendentes. Ajuste o lote ou o valor.</div></div>` : ''}
     </div>
@@ -2891,7 +2891,8 @@ async function servAjSalvar(el) {
   const patch = {
     extras: lerLinhas('extras').map(o => ({ desc: (o.desc || '').trim(), data: o.data || '', lote: o.lote || '', valor: o.valor })),
     adiant: lerLinhas('adiant').map(o => ({ data: o.data || '', lote: o.lote || '', valor: o.valor })),
-    descontos: lerLinhas('descontos').map(o => ({ desc: (o.desc || '').trim(), data: o.data || '', lote: o.lote || '', valor: o.valor })),
+    // Diarista não tem mais desconto: mantém o que já estava lançado
+    descontos: grupoDe(S.prestadores.find(x => x.id === pid)) === 'diaria' ? ((S.servicos[servKey(mes, pid)] || {}).descontos || []) : lerLinhas('descontos').map(o => ({ desc: (o.desc || '').trim(), data: o.data || '', lote: o.lote || '', valor: o.valor })),
     pagos
   };
   if (grupoDe(S.prestadores.find(x => x.id === pid)) === 'diaria') patch.pagosDia = servListaDia(S.servicos[servKey(mes, pid)] || {});
