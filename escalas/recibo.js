@@ -333,7 +333,9 @@
     };
     // O pagamento do lote é confirmado aqui, pela assinatura: valor total do lote recebido
     const chave = loteId === 'mesd' ? 'mesd_' + Date.now() : loteId;
-    const patch = String(loteId).indexOf('lanc:') === 0 ? servBaixaLanc(atual, loteId, rec.liquido, hojeISO()) : servPatchPagar(atual, loteId, rec.liquido, hojeISO());
+    // Diarista (mesd): baixa só o saldo que foi assinado, não o líquido total do mês
+    const valPago = loteId === 'mesd' ? rec.saldo : rec.liquido;
+    const patch = String(loteId).indexOf('lanc:') === 0 ? servBaixaLanc(atual, loteId, valPago, hojeISO()) : servPatchPagar(atual, loteId, valPago, hojeISO());
     const recibos = Object.assign({}, atual.recibos || {}, { [chave]: recibo });
     await servSalvar(mes, pid, Object.assign(patch, { recibos }));
     log('servicos', 'Recibo ' + (modalidade === MOD_TELA ? 'assinado na tela' : 'assinado à mão') + ': ' + rec.prestador.nome + ' · ' + rec.lote.nome + ' · ' + brl(rec.liquido));
@@ -443,7 +445,9 @@
       liquido: d.liquido, liquidoLote: d.liquidoLote, jaPago: d.jaPago, prestador: d.prestador, diasLote: d.diasLote, servicoAPagar: d.servicoAPagar, diasPend: d.diasPend
     };
     const chave = loteId === 'mesd' ? 'mesd_' + Date.now() : loteId;
-    const patch = String(loteId).indexOf('lanc:') === 0 ? servBaixaLanc(atual, loteId, d.liquidoLote, isoLocal(quando)) : servPatchPagar(atual, loteId, d.liquidoLote, isoLocal(quando));
+    // Diarista (mesd): baixa só o saldo assinado (d.liquido), não o líquido total do mês
+    const valPago = loteId === 'mesd' ? d.liquido : d.liquidoLote;
+    const patch = String(loteId).indexOf('lanc:') === 0 ? servBaixaLanc(atual, loteId, valPago, isoLocal(quando)) : servPatchPagar(atual, loteId, valPago, isoLocal(quando));
     const recibos = Object.assign({}, atual.recibos || {}, { [chave]: recibo });
     const links = Object.assign({}, atual.recibosLink || {}); delete links[loteId];
     await servSalvar(mes, pid, Object.assign(patch, { recibos, recibosLink: links }));
