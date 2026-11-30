@@ -2462,6 +2462,7 @@ async function carregarEmpresas() {
   try {
     S.empresas = (await Nuvem.rpc('esc_minhas_empresas', {})) || [];
     S.empresaAtual = S.empresas.find(e => e.atual) || null;
+    window.EMPRESA_ATUAL = S.empresaAtual ? { nome: S.empresaAtual.nome, cnpj: S.empresaAtual.cnpj } : null;
   } catch (e) {
     if (e.code === 'SESSAO_INVALIDA') return Nuvem.sair(true);
     S.empresas = [];
@@ -6158,7 +6159,7 @@ Store.init();
 <script src="modulos.js?v=7"></script>
 <script src="ordens.js?v=12"></script>
 <script src="rescisao.js?v=1"></script>
-<script src="recibo.js?v=23"></script>
+<script src="recibo.js?v=24"></script>
 <script src="rh.js?v=1812a"></script>
 <script src="avaliacao.js?v=9"></script>
 </body>
