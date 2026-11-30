@@ -519,7 +519,9 @@
     const pend = (l.recibosLink || {}).mesd;
     const btnVer = ultimo ? `<button class="btn sm" data-act="rcbAbrir" data-pid="${esc2(pid)}" data-lote="${esc2(ultimo)}">Ver recibo assinado</button>` : '';
     const envio = saldo > 0.004 ? (pend ? `<span class="small muted">Link enviado · aguardando assinatura</span><button class="btn sm pri" data-act="rcbWhats" data-pid="${esc2(pid)}" data-lote="mesd">Reenviar WhatsApp</button>` : `<button class="btn sm pri" data-act="rcbWhats" data-pid="${esc2(pid)}" data-lote="mesd">Enviar pelo WhatsApp</button>`) : '';
-    return envio + btnVer;
+    // Recibo para imprimir e assinar no papel (o pagamento só é confirmado ao confirmar aqui)
+    const papel = saldo > 0.004 ? `<button class="btn sm" data-act="rcbAbrir" data-pid="${esc2(pid)}" data-lote="mesd">Imprimir para assinar</button>` : '';
+    return envio + papel + btnVer;
   };
 
   /* Pagamento já baixado (recibo assinado): só ver ou emitir o recibo, sem reenviar link */
