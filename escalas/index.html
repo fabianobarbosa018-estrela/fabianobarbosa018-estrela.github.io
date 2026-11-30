@@ -2551,6 +2551,12 @@ function servListaDia(l) {
   ['mesd', 'd15', 'dfim'].forEach(k => { const o = pg[k]; if (o && o.pago) out.push({ id: 'L' + k, valor: r2(o.valorPago != null ? o.valorPago : 0), data: (o.pagoEm || '').slice(0, 10) }); });
   return out;
 }
+/* Diarista: dar baixa num lançamento pendente quando o recibo é assinado (passa a pago, com a data da assinatura) */
+function servBaixaLanc(atual, loteId, valor, data) {
+  const id = String(loteId).slice(5);
+  const lista = servListaDia(atual).map(y => y.id === id ? Object.assign({}, y, { status: 'pago', valor: r2(valor), data }) : y);
+  return { pagosDia: lista };
+}
 /* Monta o que gravar para um pagamento: diarista entra na lista; os outros, no lote */
 function servPatchPagar(atual, loteId, valor, data) {
   if (loteId === 'mesd') { const lista = servListaDia(atual).slice(); lista.push({ id: 'p' + Date.now(), valor: r2(valor), data }); return { pagosDia: lista }; }
@@ -2605,7 +2611,7 @@ function servCalc(mes, pid) {
   const valores = lotes.map((x, i) => r2(disp[i] - dsc[i]));
   const listaDia = modal === 'diaria' ? servListaDia(l) : null;
   const pagos = lotes.map((x, i) => {
-    if (listaDia) { const soma = r2(listaDia.reduce((a, y) => a + (+y.valor || 0), 0)); return { id: x.id, nome: x.nome, de: x.de, ate: x.ate, pct: 0, valor: valores[i], data: '', pago: listaDia.length > 0, valorPago: listaDia.length ? soma : undefined, pagamentos: listaDia }; }
+    if (listaDia) { const pagosL = listaDia.filter(y => y.status !== 'pendente'); const soma = r2(pagosL.reduce((a, y) => a + (+y.valor || 0), 0)); return { id: x.id, nome: x.nome, de: x.de, ate: x.ate, pct: 0, valor: valores[i], data: '', pago: pagosL.length > 0, valorPago: pagosL.length ? soma : undefined, pagamentos: listaDia }; }
     const o = pg[x.id] || {};
     return { id: x.id, nome: x.nome, de: x.de, ate: x.ate, pct: pctDe(x), valor: valores[i], data: o.data || x.dataPadrao || '', pago: !!o.pago, valorPago: o.valorPago != null ? r2(o.valorPago) : undefined, pagoEm: o.pagoEm || '' };
   });
@@ -2790,12 +2796,12 @@ function vServicos() {
     const vPago = mostraMes ? c.pago : q.pago, vSaldo = mostraMes ? c.saldo : q.saldo;
     const estado = q.valor <= 0.004 ? 'Sem valor' : vSaldo > 0.004 ? 'Em aberto' : 'Pago';
     // Pagamentos já lançados, um por lote, com a data e a opção de desfazer cada um
-    const pagLista = c.modal === 'diaria' ? servListaDia(c.l).map(x => `<div class="small" style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px"><span>Pago em ${x.data ? x.data.split('-').reverse().join('/') : '(sem data)'}: <b>R$ ${servMoeda(x.valor)}</b></span>${svFull ? `<button class="btn sm" data-act="servDiaDesfazer" data-pid="${c.p.id}" data-lote="${esc(x.id)}">Desfazer</button>` : ''}</div>`).join('') + (svFull ? `<div class="small" style="margin-top:6px"><button class="btn sm pri" data-act="servDiaPagar" data-pid="${c.p.id}">+ Lançar pagamento</button></div>` : '') : (c.pagos || []).map(x => (x && x.pago) ? `<div class="small" style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px"><span>Pago em ${x.pagoEm ? x.pagoEm.split('-').reverse().join('/') : '(sem data)'}: <b>R$ ${servMoeda(x.valorPago != null ? x.valorPago : x.valor)}</b></span>${svFull ? `<button class="btn sm" data-act="servPagar" data-pid="${c.p.id}" data-lote="${esc(x.id)}">Desfazer</button>` : ''}</div>` : '').join('');
+    const pagLista = c.modal === 'diaria' ? servListaDia(c.l).map(x => x.status === 'pendente' ? `<div class="small" style="margin-top:6px;padding:8px;border:1px dashed #E0B040;border-radius:8px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>Aguardando assinatura: <b>R$ ${servMoeda(x.valor)}</b>${x.data ? ' · previsto ' + x.data.split('-').reverse().join('/') : ''}</span>${svFull ? `<button class="btn sm" data-act="servDiaDesfazer" data-pid="${c.p.id}" data-lote="${esc(x.id)}">Desfazer</button>` : ''}</div>${svFull && window.reciboBotoes ? `<div style="margin-top:6px">${window.reciboBotoes(mes, c.p.id, 'lanc:' + x.id, c.l)}</div>` : ''}</div>` : `<div class="small" style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px"><span>Pago em ${x.data ? x.data.split('-').reverse().join('/') : '(sem data)'}: <b>R$ ${servMoeda(x.valor)}</b></span>${svFull ? `<button class="btn sm" data-act="servDiaDesfazer" data-pid="${c.p.id}" data-lote="${esc(x.id)}">Desfazer</button>` : ''}</div>`).join('') + (svFull ? `<div class="small" style="margin-top:6px"><button class="btn sm pri" data-act="servDiaPagar" data-pid="${c.p.id}">+ Lançar pagamento</button></div>` : '') : (c.pagos || []).map(x => (x && x.pago) ? `<div class="small" style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px"><span>Pago em ${x.pagoEm ? x.pagoEm.split('-').reverse().join('/') : '(sem data)'}: <b>R$ ${servMoeda(x.valorPago != null ? x.valorPago : x.valor)}</b></span>${svFull ? `<button class="btn sm" data-act="servPagar" data-pid="${c.p.id}" data-lote="${esc(x.id)}">Desfazer</button>` : ''}</div>` : '').join('');
     const abre = c.modal === 'diaria' && svDia ? ` data-act="servAbrirDia" data-pid="${c.p.id}" style="cursor:pointer" title="Abrir para lançar os dias"` : '';
     return `<div class="svc-card ${vSaldo > 0.004 ? 'aberto' : 'quitado'}"${abre}><div class="svc-card-h"><div><b>${esc(nm)}</b><div class="small muted">${esc(c.p.funcao || '—')} · ${esc(SERV_MOD[c.modal] || '')}${c.inicioDia ? ` · <b>começou dia ${c.inicioDia}: ${c.diasServ} de 30 dias (R$ ${servMoeda(c.valorBase)})</b>` : ''}</div></div><span class="svc-badge">${estado}</span></div>
       <div class="svc-grid"><div><span>Já pago${mostraMes ? ' no mês' : ''}</span><b>R$ ${servMoeda(vPago)}</b></div><div><span>Saldo</span><b class="${vSaldo > 0.004 ? 'neg' : ''}">R$ ${servMoeda(vSaldo)}</b></div></div>
       ${(c.descItens || []).length ? `<div class="small" style="margin:6px 0;color:#C00000"><b>Descontos</b> · abatidos ${lote ? 'deste lote' : 'no mês'}: R$ ${servMoeda(lote ? c.dsc[idx] : c.desc)}${c.descItens.map(d => `<div>• ${esc(d.desc)}: R$ ${servMoeda(d.valor)} <span class="muted">(${esc(d.lote)})</span></div>`).join('')}${c.descSobra > 0 ? `<div class="muted">Não coube no saldo: R$ ${servMoeda(c.descSobra)}</div>` : ''}</div>` : ''}
-      ${pix}${pagLista}<div class="svc-acoes">${svFull ? `<button class="btn sm" data-act="servAjustes" data-pid="${c.p.id}">Editar</button>` : ''}${acao}${svFull && lote && q.valor > 0 && window.reciboBotoes ? window.reciboBotoes(mes, c.p.id, q.id, c.l) : ''}</div></div>`;
+      ${pix}${pagLista}<div class="svc-acoes">${svFull ? `<button class="btn sm" data-act="servAjustes" data-pid="${c.p.id}">Editar</button>` : ''}${acao}${svFull && lote && q.valor > 0 && c.modal !== 'diaria' && window.reciboBotoes ? window.reciboBotoes(mes, c.p.id, q.id, c.l) : ''}</div></div>`;
   }).join('')}</div>`;
   h += svFull ? (grupo === 'diaria' ? `<p class="small muted mt" style="margin-bottom:0">Lance os dias pela pesquisa acima. Em "Editar" ficam serviços extras, adiantamentos, descontos e a data e o % de cada lote.</p>` : `<p class="small muted mt" style="margin-bottom:0">Em "Editar" ficam serviços extras, adiantamentos, descontos e a data e o % de cada lote.</p>`) : `<p class="small muted mt" style="margin-bottom:0">Para marcar um dia trabalhado, pesquise o diarista pelo nome (ou toque no cartão dele) e toque no dia. Pagamentos, extras e cadastro ficam com o administrador.</p>`;
   if (lote && svFull) h += `<p class="small muted mt">O pagamento deste lote é confirmado quando cada prestador assina o recibo (botão "Emitir recibo").</p>`;
@@ -2956,9 +2962,9 @@ async function servPagarGrupo(mes, loteId) {
 function servDiaPagar(mes, pid) {
   const c = servCalc(mes, pid), nome = _capNome((c.p || {}).nome || '');
   const w = abrirModal(`<div class="mh">Lançar pagamento · ${esc(nome)}</div><div class="mbd">
-    <p class="small muted">Saldo em aberto: <b>R$ ${servMoeda(c.saldo)}</b> · ${servMesNome(mes)}</p>
+    <p class="small muted">Saldo em aberto: <b>R$ ${servMoeda(c.saldo)}</b> · ${servMesNome(mes)}. O pagamento só conta como pago depois que o diarista assinar o recibo.</p>
     <div class="row mt"><label style="flex:1">Valor (R$)<input id="diaValor" type="number" step="0.01" min="0" value="${(c.saldo > 0 ? c.saldo : 0).toFixed(2)}"></label><label style="flex:1">Data do pagamento<input id="diaData" type="date" value="${hojeISO()}"></label></div>
-    </div><div class="mf"><button class="btn" data-act="ajFechar">Cancelar</button><button class="btn pri" data-act="servDiaSalvar" data-pid="${esc(pid)}" data-mes="${mes}">Salvar pagamento</button></div>`, true);
+    </div><div class="mf"><button class="btn" data-act="ajFechar">Cancelar</button><button class="btn pri" data-act="servDiaSalvar" data-pid="${esc(pid)}" data-mes="${mes}">Salvar e enviar recibo</button></div>`, true);
   return w;
 }
 async function servDiaSalvar(el) {
@@ -2968,7 +2974,7 @@ async function servDiaSalvar(el) {
   if (!data) return toast('Informe a data do pagamento.');
   fecharModal(w);
   const nome = _capNome((S.prestadores.find(x => x.id === pid) || {}).nome || '');
-  try { await servSalvar(mes, pid, servPatchPagar(S.servicos[servKey(mes, pid)] || {}, 'mesd', valor, data)); log('servicos', 'Pago: ' + nome + ' · ' + mes + ' · R$ ' + servMoeda(valor) + ' em ' + data); } catch (e) { }
+  try { const atual = S.servicos[servKey(mes, pid)] || {}; const lista = servListaDia(atual).slice(); lista.push({ id: 'p' + Date.now(), valor: r2(valor), data, status: 'pendente' }); await servSalvar(mes, pid, { pagosDia: lista }); log('servicos', 'Pagamento lançado (aguardando assinatura): ' + nome + ' · ' + mes + ' · R$ ' + servMoeda(valor)); } catch (e) { }
   render();
 }
 async function servDiaDesfazer(mes, pid, entryId) {

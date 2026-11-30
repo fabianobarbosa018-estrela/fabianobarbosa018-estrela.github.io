@@ -92,6 +92,23 @@
     };
   }
 
+  /* Lançamento do diarista (aguardando assinatura): o recibo sai com o valor lançado */
+  function montarLanc(mes, pid, loteId) {
+    const id = String(loteId).slice(5);
+    const atual = S.servicos[servKey(mes, pid)] || {};
+    const x = servListaDia(atual).find(y => y.id === id);
+    const base = montar(mes, pid, 'mesd');
+    if (!x || !base) return null;
+    const v = r2(x.valor), dataTxt = x.data ? x.data.split('-').reverse().join('/') : '';
+    return Object.assign({}, base, {
+      loteId, lote: { id: loteId, nome: 'Pagamento de diárias', de: base.lote.de, ate: base.lote.ate },
+      liquido: v, liquidoLote: v, saldo: v, pagoAntes: 0, servicoAPagar: v, diasPend: [], pendencia: 0,
+      descricao: 'Diárias trabalhadas' + (dataTxt ? ' · pagamento previsto para ' + dataTxt : ''),
+      valorRegistrado: v, consistente: true
+    });
+  }
+  function montarRec(mes, pid, loteId) { return String(loteId).indexOf('lanc:') === 0 ? montarLanc(mes, pid, loteId) : montar(mes, pid, loteId); }
+
   /* ---------- PDF ---------- */
   async function gerarPDF(rec, numero, opts) {
     const ok = await servPDFLibs(); if (!ok) return null;
@@ -105,7 +122,7 @@
     const pd = rec.diasPend && rec.diasPend.length ? rec.diasPend : null;
     const mm = rec.mes.slice(5, 7), aa = rec.mes.slice(0, 4);
     const de = pd ? pd[0].dia : rec.lote.de, ate = pd ? pd[pd.length - 1].dia : rec.lote.ate;
-    const desc = pd && rec.prestador.modal === 'diaria' ? 'Diárias: ' + listaDias(rec.mes, pd) : 'Serviços prestados de ' + p2(de) + '/' + mm + '/' + aa + ' a ' + p2(ate) + '/' + mm + '/' + aa;
+    const desc = rec.descricao ? rec.descricao : (rec.lote && String(rec.lote.id).indexOf('lanc:') === 0) ? 'Diárias trabalhadas' : pd && rec.prestador.modal === 'diaria' ? 'Diárias: ' + listaDias(rec.mes, pd) : 'Serviços prestados de ' + p2(de) + '/' + mm + '/' + aa + ' a ' + p2(ate) + '/' + mm + '/' + aa;
     const marca = await logoPdfData();
     const ajusta = (txt, max, tam) => { let t = tam; doc.setFontSize(t); while (doc.getTextWidth(txt) > max && t > 6) { t -= 0.5; doc.setFontSize(t); } return t; };
     const linha = (x1, x2, y, cor, lw) => { doc.setDrawColor(...(cor || TEXTO)); doc.setLineWidth(lw || 0.25); doc.line(x1, y, x2, y); };
@@ -235,7 +252,7 @@
     const k = servKey(mes, pid);
     const guardado = (S.servicos[k] && S.servicos[k].recibos || {})[loteId];
     if (guardado) return verRecibo(mes, pid, loteId, guardado);
-    const rec = montar(mes, pid, loteId);
+    const rec = montarRec(mes, pid, loteId);
     if (!rec) return toast('Lote não encontrado.');
     if (rec.liquido <= 0) return modalMsg('Recibo', '<p>Não há valor líquido a receber neste lote.</p>');
     if (rec.saldo <= 0.004) return modalMsg('Recibo', '<p>Este lote já está pago e já tem recibo registrado.</p>');
@@ -316,7 +333,7 @@
     };
     // O pagamento do lote é confirmado aqui, pela assinatura: valor total do lote recebido
     const chave = loteId === 'mesd' ? 'mesd_' + Date.now() : loteId;
-    const patch = servPatchPagar(atual, loteId, rec.liquido, hojeISO());
+    const patch = String(loteId).indexOf('lanc:') === 0 ? servBaixaLanc(atual, loteId, rec.liquido, hojeISO()) : servPatchPagar(atual, loteId, rec.liquido, hojeISO());
     const recibos = Object.assign({}, atual.recibos || {}, { [chave]: recibo });
     await servSalvar(mes, pid, Object.assign(patch, { recibos }));
     log('servicos', 'Recibo ' + (modalidade === MOD_TELA ? 'assinado na tela' : 'assinado à mão') + ': ' + rec.prestador.nome + ' · ' + rec.lote.nome + ' · ' + brl(rec.liquido));
@@ -387,7 +404,7 @@
 
   async function enviarWhats(mes, pid, loteId, btn) {
     if (!pode('servicos') || S.somenteLeitura) return toast('Seu acesso não inclui esta função.');
-    const rec = montar(mes, pid, loteId);
+    const rec = montarRec(mes, pid, loteId);
     if (!rec) return toast('Lote não encontrado.');
     if (rec.saldo <= 0.004) return modalMsg('Recibo', '<p>Este lote já está pago.</p>');
     if (rec.liquido <= 0) return modalMsg('Recibo', '<p>Não há valor líquido a receber neste lote.</p>');
@@ -426,7 +443,7 @@
       liquido: d.liquido, liquidoLote: d.liquidoLote, jaPago: d.jaPago, prestador: d.prestador, diasLote: d.diasLote, servicoAPagar: d.servicoAPagar, diasPend: d.diasPend
     };
     const chave = loteId === 'mesd' ? 'mesd_' + Date.now() : loteId;
-    const patch = servPatchPagar(atual, loteId, d.liquidoLote, isoLocal(quando));
+    const patch = String(loteId).indexOf('lanc:') === 0 ? servBaixaLanc(atual, loteId, d.liquidoLote, isoLocal(quando)) : servPatchPagar(atual, loteId, d.liquidoLote, isoLocal(quando));
     const recibos = Object.assign({}, atual.recibos || {}, { [chave]: recibo });
     const links = Object.assign({}, atual.recibosLink || {}); delete links[loteId];
     await servSalvar(mes, pid, Object.assign(patch, { recibos, recibosLink: links }));
