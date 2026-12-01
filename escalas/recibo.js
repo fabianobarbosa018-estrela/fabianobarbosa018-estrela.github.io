@@ -26,9 +26,6 @@
   }
 
   /* Monta o recibo de um lote com os números atuais (não grava nada) */
-  /* Empresa que paga (a da sessão atual; index.html preenche root.EMPRESA_ATUAL) */
-  function hotelNome() { const e = root.EMPRESA_ATUAL; return (e && e.nome) || 'Hotel Fazenda Oásis'; }
-  function hotelCnpj() { const e = root.EMPRESA_ATUAL; return (e && e.cnpj) || '52.756.106/0001-13'; }
   function montar(mes, pid, loteId) {
     const c = servCalc(mes, pid);
     const i = c.lotes.findIndex(x => x.id === loteId);
@@ -159,12 +156,12 @@
 
     doc.setTextColor(...TEXTO); doc.setFont('times', 'normal'); doc.setFontSize(11.5);
     // Declaração fixa de quitação: fica entre o valor e o campo "Referente a" (quebra em linhas pela largura da folha)
-    const DECL = 'Declaro, para os devidos fins, que recebi do ' + hotelNome() + ' a quantia acima indicada, referente ao pagamento pelo serviço descrito abaixo, dando quitação do valor recebido.';
+    const DECL = 'Declaro, para os devidos fins, que recebi do Hotel Fazenda Oásis a quantia acima indicada, referente ao pagamento pelo serviço descrito abaixo, dando quitação do valor recebido.';
     const yD = 96.5, declLinhas = doc.splitTextToSize(DECL, 182);
     const y1 = 77, y2 = 88, y3 = yD + (declLinhas.length - 1) * 4.8 + 11.5, y4 = y3 + 11;
     doc.text('Eu,', 14, y1); linha(24, 140, y1 + 1);
     doc.setFont('times', 'bold'); ajusta(rec.prestador.nome, 114, 11.5); doc.text(rec.prestador.nome, 26, y1 - 0.8); doc.setFont('times', 'normal');
-    doc.setFontSize(11.5); doc.text(', recebi do ' + hotelNome(), 141, y1);
+    doc.setFontSize(11.5); doc.text(', recebi do Hotel Fazenda Oásis', 141, y1);
     doc.text('a importância de R$', 14, y2); linha(60, 136, y2 + 1);
     doc.setFont('times', 'bold'); doc.text(servMoeda(rec.liquido), 62, y2 - 0.8); doc.setFont('times', 'normal'); doc.text('.', 137, y2);
     doc.setFontSize(10); declLinhas.forEach((ln, i) => doc.text(ln, 14, yD + i * 4.8)); doc.setFontSize(11.5);
@@ -395,7 +392,7 @@
     linhas.push(...descs);
     linhas.push({ t: 'Valor a receber (saldo)', v: brl(rec.liquido), negrito: true });
     return {
-      tipo: 'recibo', numero, hotel: hotelNome(), cnpj: hotelCnpj(),
+      tipo: 'recibo', numero, hotel: 'Hotel Fazenda Oásis', cnpj: '52.756.106/0001-13',
       contratada: { nome: rec.prestador.nome, doc: '' },
       lote: rec.lote.nome, inicio: rec.mes + '-' + p2(pdIni(rec)), fim: rec.mes + '-' + p2(pdFim(rec)),
       linhas, liquido: rec.liquido, pendencia: rec.pendencia,
@@ -422,7 +419,7 @@
       const atual = S.servicos[servKey(mes, pid)] || {};
       await servSalvar(mes, pid, { recibosLink: Object.assign({}, atual.recibosLink || {}, { [loteId]: { id: r.id, expira: r.expira, criadoEm: agoraISO() } }) });
       const primeiro = String(rec.prestador.nome || '').split(' ')[0];
-      const texto = 'Olá' + (primeiro ? ', ' + primeiro : '') + '! Segue o recibo de pagamento do ' + hotelNome() + ' para você conferir e assinar pelo celular: ' + url + ' . O link vale por 5 minutos.';
+      const texto = 'Olá' + (primeiro ? ', ' + primeiro : '') + '! Segue o recibo de pagamento do Hotel Fazenda Oásis para você conferir e assinar pelo celular: ' + url + ' . O link vale por 5 minutos.';
       modalMsg('Link de assinatura pronto', `<p>Mande para <b>${esc2(rec.prestador.nome)}</b>. O link vale 5 minutos e só serve para este recibo.</p>
         <div class="fld mt"><label class="f">Link</label><input type="text" readonly value="${esc2(url)}" onclick="this.select()"></div>
         <div class="row mt"><a class="btn pri" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(texto)}">Enviar pelo WhatsApp</a><button class="btn" id="rcbCopia">Copiar link</button></div>
