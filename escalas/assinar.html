@@ -59,7 +59,7 @@ input.erro{border-color:var(--err);background:#fff5f5}
 
   function rpc(fn, args) {
     return fetch(window.NUVEM.url + '/rest/v1/rpc/' + fn, {
-      method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json', apikey: window.NUVEM.key, Authorization: 'Bearer ' + window.NUVEM.key }, window.NUVEM.schema ? { 'Accept-Profile': window.NUVEM.schema, 'Content-Profile': window.NUVEM.schema } : {}), body: JSON.stringify(args)
+      method: 'POST', headers: { 'Content-Type': 'application/json', apikey: window.NUVEM.key, Authorization: 'Bearer ' + window.NUVEM.key }, body: JSON.stringify(args)
     }).then(function (r) { return r.text().then(function (t) { var j = t ? JSON.parse(t) : null; if (!r.ok) { var e = new Error((j && j.message) || 'Erro'); throw e; } return j; }); });
   }
 

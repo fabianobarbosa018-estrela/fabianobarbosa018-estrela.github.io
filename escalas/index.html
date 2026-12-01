@@ -2193,7 +2193,7 @@ const Nuvem = {
     const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 20000);
     let r;
     try {
-      r = await fetch(window.NUVEM.url + '/rest/v1/rpc/' + fn, { method: 'POST', signal: ctrl.signal, headers: Object.assign({ 'Content-Type': 'application/json', apikey: window.NUVEM.key, Authorization: 'Bearer ' + window.NUVEM.key }, window.NUVEM.schema ? { 'Accept-Profile': window.NUVEM.schema, 'Content-Profile': window.NUVEM.schema } : {}), body: JSON.stringify(body) });
+      r = await fetch(window.NUVEM.url + '/rest/v1/rpc/' + fn, { method: 'POST', signal: ctrl.signal, headers: { 'Content-Type': 'application/json', apikey: window.NUVEM.key, Authorization: 'Bearer ' + window.NUVEM.key }, body: JSON.stringify(body) });
     } catch (e) { const x = new Error('SEM_CONEXAO'); x.code = 'SEM_CONEXAO'; throw x; }
     finally { clearTimeout(t); }
     const txt = await r.text(); let j = null; try { j = txt ? JSON.parse(txt) : null; } catch (e) { }
