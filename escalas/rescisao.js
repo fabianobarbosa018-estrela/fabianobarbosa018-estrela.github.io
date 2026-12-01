@@ -345,7 +345,7 @@
     doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.setTextColor(15, 76, 92);
     doc.text('DEMONSTRATIVO DE SIMULAÇÃO DE RESCISÃO', 14, y + 6);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(90, 90, 90);
-    doc.text(((window.EMPRESA_ATUAL&&window.EMPRESA_ATUAL.nome)||'Hotel Fazenda Oásis') + ' · Simulação, não é TRCT oficial', 14, y + 11);
+    doc.text('Hotel Fazenda Oásis · Simulação, não é TRCT oficial', 14, y + 11);
     doc.setDrawColor(212, 162, 55); doc.setLineWidth(0.8); doc.line(14, y + 14, 196, y + 14);
     const id = [
       ['Funcionário', i.nome], ['Função', i.funcao], ['Admissão', dataBR(i.admissao)], ['Desligamento', dataBR(i.desligamento)],

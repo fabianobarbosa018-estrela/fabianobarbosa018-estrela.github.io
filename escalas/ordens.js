@@ -218,7 +218,7 @@
       doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.setTextColor(15, 76, 92);
       doc.text('ORDEM DE SERVIÇO', 14, y + 8);
       doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(60, 60, 60);
-      doc.text(((window.EMPRESA_ATUAL&&window.EMPRESA_ATUAL.nome)||'Hotel Fazenda Oásis'), 14, y + 14);
+      doc.text('Hotel Fazenda Oásis', 14, y + 14);
       doc.setDrawColor(212, 162, 55); doc.setLineWidth(0.8); doc.line(14, y + 17, 196, y + 17);
       doc.setFontSize(11); doc.setTextColor(0, 0, 0);
       doc.setFont('helvetica', 'bold'); doc.text('Funcionário:', 14, y + 26); doc.setFont('helvetica', 'normal'); doc.text(String(f.nome || ''), 42, y + 26);

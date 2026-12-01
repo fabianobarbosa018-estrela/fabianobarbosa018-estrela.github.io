@@ -134,7 +134,7 @@
     doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.setTextColor(15, 76, 92);
     doc.text(ABAS[aba].titulo, 14, y + 8);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(11); doc.setTextColor(60, 60, 60);
-    doc.text(((window.EMPRESA_ATUAL&&window.EMPRESA_ATUAL.nome)||'Hotel Fazenda Oásis') + ' · ' + nomeMes(ym), 14, y + 14);
+    doc.text('Hotel Fazenda Oásis · ' + nomeMes(ym), 14, y + 14);
     doc.setDrawColor(212, 162, 55); doc.setLineWidth(0.8); doc.line(14, y + 17, 196, y + 17);
     doc.autoTable({ startY: y + 21, margin: { left: 14, right: 14 }, head: [['Resumo', 'Valor']], body: [['TOTAL', brl(atual.total)]], theme: 'grid', headStyles: { fillColor: [15, 76, 92] }, styles: { font: 'helvetica', fontSize: 10 }, columnStyles: { 1: { halign: 'right' } } });
     doc.autoTable({
@@ -156,7 +156,7 @@
     var wb = new ExcelJS.Workbook(); wb.creator = (S.config && S.config.nomeHotel) || 'Escalas';
     var ws = wb.addWorksheet('Resumo');
     ws.columns = [{ width: 36 }, { width: 20 }];
-    ws.getCell('A1').value = ABAS[aba].titulo + ' · ' + ((window.EMPRESA_ATUAL&&window.EMPRESA_ATUAL.nome)||'Hotel Fazenda Oásis'); ws.getCell('A1').font = { bold: true, size: 14, color: { argb: 'FF0F4C5C' } };
+    ws.getCell('A1').value = ABAS[aba].titulo + ' · Hotel Fazenda Oásis'; ws.getCell('A1').font = { bold: true, size: 14, color: { argb: 'FF0F4C5C' } };
     ws.getCell('A2').value = nomeMes(ym);
     ws.addRow([]);
     var cab = ws.addRow(['Resumo', 'Valor']); cab.font = { bold: true, color: { argb: 'FFFFFFFF' } };
