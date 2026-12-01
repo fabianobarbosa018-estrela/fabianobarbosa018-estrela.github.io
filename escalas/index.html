@@ -2524,7 +2524,7 @@ const ICON = {
   conta: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>'
 };
 const ic = n => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + ICON[n] + '</svg>';
-const ROTAS = [['painel', 'Painel'], ['diaria', 'Escala diária'], ['mensal', 'Escala mensal'], ['funcionarios', 'Funcionários'], ['atestados', 'Atestados'], ['setores', 'Setores'], ['contratos', 'Contratos'],['servicos', 'Serviços prestados'], ['servprest', 'Serviços prestados'], ['servdiar', 'Diaristas'], ['vt', 'Vale-transporte'], ['relatorios', 'Relatórios'],['historico', 'Histórico'], ['empresas', 'Empresas'], ['usuarios', 'Usuários e Permissões'], ['backup', 'Backup e configurações'], ['aparencia', 'Aparência e tema'], ['conta', 'Minha conta']];
+const ROTAS = [['painel', 'Painel'], ['diaria', 'Escala diária'], ['mensal', 'Escala mensal'], ['funcionarios', 'Funcionários'], ['atestados', 'Atestados'], ['setores', 'Setores'], ['contratos', 'Contratos'],['servicos', 'Serviços prestados'], ['servprest', 'Serviços prestados'], ['servdiar', 'Diaristas'], ['vt', 'Vale-transporte'], ['relatorios', 'Relatórios'],['historico', 'Histórico'], ['usuarios', 'Usuários e Permissões'], ['backup', 'Backup e configurações'], ['aparencia', 'Aparência e tema'], ['conta', 'Minha conta']];
 
 const _cap1 = t => (t || '').charAt(0).toUpperCase() + (t || '').slice(1);
 const _capNome = t => (t || '').replace(/(^|\s)(\S)/g, (m, a, b) => a + b.toUpperCase());
@@ -3509,69 +3509,12 @@ function catAlerta(m) {
 /* =====================================================================
    RENDERIZAÇÃO
    ===================================================================== */
-/* ---------------- EMPRESAS (painel da plataforma, só o administrador) ---------------- */
-async function empCarregar() {
-  UI.emp = { carregando: true };
-  try { UI.emp = { lista: (await Nuvem.rpc('esc_empresas_listar', {})) || [] }; }
-  catch (e) { if (e.code === 'SESSAO_INVALIDA') return Nuvem.sair(true); UI.emp = { erro: usrErro(e) }; }
-  render();
-}
-function vEmpresas() {
-  if (S.modo !== 'nuvem') return '<div class="card"><p class="muted">O painel de empresas só funciona com a conta na nuvem.</p></div>';
-  if (!UI.emp) { empCarregar(); return '<div class="loading"><div class="spin"></div>Carregando empresas…</div>'; }
-  if (UI.emp.carregando) return '<div class="loading"><div class="spin"></div>Carregando empresas…</div>';
-  if (UI.emp.erro) return '<div class="card"><p>' + esc(UI.emp.erro) + '</p></div>';
-  const linhas = UI.emp.lista.map(e => '<tr>'
-    + '<td>' + (e.logotipo ? '<img src="' + esc(e.logotipo) + '" alt="" style="height:28px;max-width:90px">' : '') + '</td>'
-    + '<td><b>' + esc(e.nome) + '</b><div class="small muted">CNPJ ' + esc(e.cnpj || '—') + '</div></td>'
-    + '<td>' + (e.ativa ? 'Ativa' : 'Desativada') + '</td>'
-    + '<td><button class="btn sm" data-act="empAtivar" data-id="' + e.id + '" data-ativa="' + (e.ativa ? 0 : 1) + '">' + (e.ativa ? 'Desativar' : 'Ativar') + '</button> '
-    + '<button class="btn sm pri" data-act="empResp" data-id="' + e.id + '">Cadastrar responsável</button></td></tr>').join('');
-  return '<div class="card"><h2>Nova empresa</h2><p class="muted" style="margin-top:0">Cada empresa tem seus próprios dados. Uma empresa desativada some para os usuários dela.</p>'
-    + '<div class="fld"><label class="f">Nome</label><input id="empNome" maxlength="80"></div>'
-    + '<div class="fld"><label class="f">CNPJ</label><input id="empCnpj" maxlength="18" placeholder="00.000.000/0000-00"></div>'
-    + '<div class="fld"><label class="f">Logotipo (imagem de até 300 KB)</label><input id="empLogo" type="file" accept="image/*"></div>'
-    + '<button class="btn pri" data-act="empNova">Cadastrar empresa</button></div>'
-    + '<div class="card"><h2>Empresas cadastradas</h2><div class="tw"><table class="list"><tbody>' + (linhas || '<tr><td class="muted">Nenhuma empresa.</td></tr>') + '</tbody></table></div></div>';
-}
-window.empAcao = async function (el) {
-  if (!ehAdmin()) return;
-  const act = el.dataset.act;
-  try {
-    if (act === 'empNova') {
-      const nome = (document.getElementById('empNome').value || '').trim();
-      const cnpj = (document.getElementById('empCnpj').value || '').trim();
-      const f = document.getElementById('empLogo').files[0];
-      if (!nome) return toast('Informe o nome da empresa.');
-      let logo = null;
-      if (f) {
-        if (f.size > 300 * 1024) return toast('A imagem passa de 300 KB. Escolha outra.');
-        logo = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = no; fr.readAsDataURL(f); });
-      }
-      await Nuvem.rpc('esc_empresa_criar', { p_nome: nome, p_cnpj: cnpj, p_logotipo: logo });
-      toast('Empresa cadastrada.');
-      UI.emp = null; return render();
-    }
-    if (act === 'empAtivar') {
-      await Nuvem.rpc('esc_empresa_ativar', { p_id: Number(el.dataset.id), p_ativa: el.dataset.ativa === '1' });
-      toast('Empresa atualizada.');
-      UI.emp = null; return render();
-    }
-    if (act === 'empResp') {
-      const nome = prompt('Nome do responsável:'); if (!nome || !nome.trim()) return;
-      const login = prompt('E-mail ou telefone com DDD (é com ele que o responsável entra):'); if (!login || !login.trim()) return;
-      const r = await Nuvem.rpc('esc_empresa_responsavel_criar', { p_empresa_id: Number(el.dataset.id), p_nome: nome.trim(), p_login: login.trim() });
-      return modalMsg('Responsável cadastrado', '<p>Envie este código de convite para o responsável definir a senha. Ele vale por 7 dias.</p><p><b style="font-size:1.2em;word-break:break-all">' + esc(r.convite) + '</b></p>');
-    }
-  } catch (e) { if (e.code === 'SESSAO_INVALIDA') return Nuvem.sair(true); toast(usrErro(e)); }
-};
-
 function render() {
   document.getElementById('app').classList.toggle('readonly', S.somenteLeitura);
   // nenhuma tela é desenhada sem permissão, mesmo abrindo o endereço direto
   if (S.pronto && !S.precisaLogin && !rotaPermitida(UI.rota)) { UI.rota = rotaInicial(); if (!(conviteDaUrl() && ehAdmin())) { try { history.replaceState(null, '', '#' + UI.rota); } catch (e) { } } }
   // Menu: 1 Operação · 2 Gestão de pessoas · 3 Financeiro · 4 Outros · 5 Administração. "Escala diária" fica só para funcionários (o admin usa o Painel).
-  const GRUPOS_MENU = [['Operação', ['mensal', 'painel', 'diaria']], ['Gestão de pessoas', ['funcionarios', 'setores', 'atestados', 'contratos']], ['Financeiro', ['servprest', 'servdiar', 'vt', 'relatorios']], ['Outros', ['historico']], ['Administração', ['empresas', 'aparencia', 'backup', 'usuarios']]];
+  const GRUPOS_MENU = [['Operação', ['mensal', 'painel', 'diaria']], ['Gestão de pessoas', ['funcionarios', 'setores', 'atestados', 'contratos']], ['Financeiro', ['servprest', 'servdiar', 'vt', 'relatorios']], ['Outros', ['historico']], ['Administração', ['aparencia', 'backup', 'usuarios']]];
   // "Escala diária" e "Painel" mostram a mesma tela: o admin vê só o Painel; o funcionário (sem Painel) vê a Escala diária
   if (ehAdmin() && UI.rota === 'diaria') { UI.rota = 'painel'; try { history.replaceState(null, '', '#painel'); } catch (e) { } }
   const nomeRota = r => (ROTAS.find(x => x[0] === r) || [0, r])[1];
@@ -3589,7 +3532,7 @@ function render() {
     try { history.replaceState(null, '', '#' + UI.rota); } catch (e) { }
   }
   const sy = window.scrollY;
-  const fn = { empresas: vEmpresas, relatorios: window.vRelatorios, orcamentos: window.vOrcamentos, contratos: window.vContratos, diaria: vPainel, aparencia: vAparencia, usuarios: vUsuarios, conta: vConta, novidades: vNovidades, atestados: window.vAtestados, painel: vPainel, escala: vEscala, mensal: vMensal, servicos: () => { if (UI.servRota !== 'servicos') { UI.servRota = 'servicos'; UI.servPer = undefined; } return vServicos(); }, servprest: () => { UI.servGrupo = 'outros'; if (UI.servRota !== 'servprest') { UI.servRota = 'servprest'; UI.servPer = undefined; } return vServicos(); }, servdiar: () => { UI.servGrupo = 'diaria'; if (UI.servRota !== 'servdiar') { UI.servRota = 'servdiar'; UI.servPer = undefined; } return vServicos(); }, vt: vVT, avaliacao: window.vAvaliacao, funcionarios: window.vRH, setores: vSetores, historico: vHistorico, backup: vBackup }[UI.rota] || vPainel;
+  const fn = { relatorios: window.vRelatorios, orcamentos: window.vOrcamentos, contratos: window.vContratos, diaria: vPainel, aparencia: vAparencia, usuarios: vUsuarios, conta: vConta, novidades: vNovidades, atestados: window.vAtestados, painel: vPainel, escala: vEscala, mensal: vMensal, servicos: () => { if (UI.servRota !== 'servicos') { UI.servRota = 'servicos'; UI.servPer = undefined; } return vServicos(); }, servprest: () => { UI.servGrupo = 'outros'; if (UI.servRota !== 'servprest') { UI.servRota = 'servprest'; UI.servPer = undefined; } return vServicos(); }, servdiar: () => { UI.servGrupo = 'diaria'; if (UI.servRota !== 'servdiar') { UI.servRota = 'servdiar'; UI.servPer = undefined; } return vServicos(); }, vt: vVT, avaliacao: window.vAvaliacao, funcionarios: window.vRH, setores: vSetores, historico: vHistorico, backup: vBackup }[UI.rota] || vPainel;
   let topo = '';
   if (S.lento) topo += '<div class="alert w"><span class="ic">!</span><div>Os dados estão demorando para carregar. O que aparece pode estar desatualizado.</div></div>';
   if (S.modo === 'local' && window.STANDALONE) { if (S.localFalhou) topo += '<div class="alert e"><span class="ic">!</span><div>Este navegador não está permitindo salvar dados. Abra o arquivo no Google Chrome, Edge ou Firefox (fora da janela anônima).</div></div>'; }
@@ -5849,7 +5792,6 @@ document.addEventListener('click', async ev => {
   if (act && act.startsWith('rcb') && window.reciboAcao) return window.reciboAcao(el, ev);
   if (act && act.startsWith('rh') && window.rhAcao) return window.rhAcao(el, ev);
   if (act && act.startsWith('ats') && window.atsAcao) return window.atsAcao(el, ev);
-  if (act && act.startsWith('emp') && window.empAcao) return window.empAcao(el, ev);
   const sem = UI.semana;
   switch (act) {
     case 'escEnviar': return enviarParaAprovacao(el.dataset.mes || UI.mes);
