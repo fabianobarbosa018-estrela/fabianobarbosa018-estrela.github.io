@@ -3917,7 +3917,9 @@ function vEscala() {
   const linhas = ids.map(id => ({ id, a: e.atribuicoes[id], f: funcPorId(id) }));
   const grupos = {};
   linhas.forEach(l => { const sid = l.f ? l.f.setorId : l.a.setorId; (grupos[sid] = grupos[sid] || []).push(l); });
-  const ordem = Object.keys(grupos).sort(cmpSetor).filter(sid => !UI.filtroSetor || sid === UI.filtroSetor);
+  const PRIO_SETOR_GRADE = ['Copa', 'Cozinha', 'Recepção'];
+  const prioSid = sid => { const i = PRIO_SETOR_GRADE.indexOf(nomeSetor(sid)); return i < 0 ? PRIO_SETOR_GRADE.length : i; };
+  const ordem = Object.keys(grupos).sort((a, b) => (prioSid(a) - prioSid(b)) || cmpSetor(a, b)).filter(sid => !UI.filtroSetor || sid === UI.filtroSetor);
   const editavel = !aprov && !S.somenteLeitura && !semanaEspecial(e);
   if (semanaEspecial(e)) h += `<div class="alert i"><span class="ic">★</span><div><b>${e.modo === 'festas' ? 'Festas' : e.modo === 'devolucao' ? 'Devolução de folgas' : 'Novembro (PDF)'}</b> — ${textoEspecial(e)} Esta semana não é alterada pelo botão de troca; ela foi montada à parte e já conferida.</div></div>`;
   h += `<div class="tw mt"><table class="esc"><thead><tr><th class="nm">Funcionário</th>${dias.map((d, i) => `<th class="d ${d === hoje ? 'today' : ''}" ${feriadoEm(d) ? `style="background:#DDEBF7" title="Feriado: ${esc(feriadoEm(d).nome)}"` : ''}>${C.DIAS_CURTO[i]}<br><span style="font-weight:500">${C.dataBR(d).slice(0, 5)}</span>${feriadoEm(d) ? '<br><span style="color:var(--off);font-size:10px">feriado</span>' : ''}</th>`).join('')}<th>Combinação</th>${editavel ? '<th class="hide-m">Ações</th>' : ''}</tr></thead><tbody>`;
