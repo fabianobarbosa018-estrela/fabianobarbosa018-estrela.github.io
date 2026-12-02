@@ -4541,7 +4541,10 @@ async function abrirEdicaoAprovada(sem) {
   const dias = C.diasDaSemana(sem);
   const orig = clone(e.atribuicoes);
   const nomeDe = id => (funcPorId(id) || orig[id]).nome;
-  const ids = Object.keys(orig).sort((x, y) => nomeDe(x).localeCompare(nomeDe(y), 'pt-BR'));
+  const setorDe = id => { const f = funcPorId(id); return f ? nomeSetor(f.setorId) : (orig[id].setorNome || ''); };
+  const PRIO_SETOR = ['Copa', 'Cozinha', 'Recepção'];
+  const prioDe = id => { const i = PRIO_SETOR.indexOf(setorDe(id)); return i < 0 ? PRIO_SETOR.length : i; };
+  const ids = Object.keys(orig).sort((x, y) => (prioDe(x) - prioDe(y)) || setorDe(x).localeCompare(setorDe(y), 'pt-BR') || nomeDe(x).localeCompare(nomeDe(y), 'pt-BR'));
   const stDe = (id, i) => C.statusDia(orig[id], dias[i], funcPorId(id), true);
   const subs = [];
   const linhas = ids.map(id => {
