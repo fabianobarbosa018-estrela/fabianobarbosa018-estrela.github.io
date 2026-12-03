@@ -2766,8 +2766,10 @@ function vServicos() {
 
   h += servPainelDias(mes, vis);
   const calcs = vis.map(p => servCalc(mes, p.id));
-  const aPagar = lote ? r2(calcs.reduce((a, c) => a + c.pagos[idx].valor, 0)) : r2(calcs.reduce((a, c) => a + c.liquido, 0));
-  const jaPago = lote ? r2(calcs.reduce((a, c) => a + (c.pagos[idx].pago ? (c.pagos[idx].valorPago ?? c.pagos[idx].valor) : 0), 0)) : r2(calcs.reduce((a, c) => a + c.pago, 0));
+  // No lote Fim do mês, os cartões mostram o saldo do mês inteiro: o total de cima precisa bater com eles
+  const usaMesTotal = !lote || lote.id === 'fim';
+  const aPagar = !usaMesTotal ? r2(calcs.reduce((a, c) => a + c.pagos[idx].valor, 0)) : r2(calcs.reduce((a, c) => a + c.liquido, 0));
+  const jaPago = !usaMesTotal ? r2(calcs.reduce((a, c) => a + (c.pagos[idx].pago ? (c.pagos[idx].valorPago ?? c.pagos[idx].valor) : 0), 0)) : r2(calcs.reduce((a, c) => a + c.pago, 0));
   h += `<div class="row mb" style="gap:10px;flex-wrap:wrap">
     ${[[lote ? 'A receber neste lote' : 'Total a receber', 'R$ ' + servMoeda(aPagar)], ['Já pago', 'R$ ' + servMoeda(jaPago)], ['Saldo pendente', 'R$ ' + servMoeda(r2(aPagar - jaPago))], ['Prestadores', String(vis.length)]].map(([t, v]) => `<div class="card svc-kpi"><div class="small muted">${t}</div><div class="svc-kpi-v">${v}</div></div>`).join('')}
   </div>`;
