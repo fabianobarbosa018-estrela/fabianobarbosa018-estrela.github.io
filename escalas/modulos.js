@@ -189,7 +189,9 @@
         '<div class="rl-kpi"><small>2ª quinzena</small><b>' + brl(vtm.q2) + '</b></div>' +
         '<div class="rl-kpi ouro"><small>Total do mês</small><b>' + brl(vtm.mes) + '</b></div>' +
         '<div class="rl-kpi"><small>Já pago</small><b>' + brl(vtm.pago) + '</b></div>' +
-        '</div></div>';
+        '</div>' +
+        (S.somenteLeitura ? '' : '<div class="rl-exp"><button class="btn sm" data-act="mdlVtQ" data-q="q1">Marcar 1ª quinzena como paga</button><button class="btn sm" data-act="mdlVtQ" data-q="q2">Marcar 2ª quinzena como paga</button></div>') +
+        '</div>';
     }
 
     // Totais por categoria
@@ -227,7 +229,8 @@
         h += '<div class="rl-pessoa"><div class="rl-pessoa-h"><span>' + esc(p.nome) + ' <span class="small muted" style="font-weight:400">· ' + esc(p.setor) + '</span></span><span class="rl-val">' + brl(p.total.pago) + ' de ' + brl(p.total.previsto) + '</span></div>' +
           p.linhas.map(function (l) {
             var sit = l.situacao === 'maior' ? '<span style="color:#b91c1c;font-weight:700">Pago a maior ' + brl(l.maior) + '</span>' : l.situacao === 'pendente' ? '<span style="color:#8a6414;font-weight:700">Pendente ' + brl(l.pendente) + '</span>' : '<span style="color:#0f4c5c">Pago</span>';
-            return '<div class="rl-linha"><div><small>' + esc(l.motivo) + '</small></div><span>' + sit + '<small>previsto ' + brl(l.previsto) + ' · pago ' + brl(l.pago) + '</small></span></div>';
+            var btn = (gr.cat === 'vt' && !S.somenteLeitura) ? ' <button class="btn sm" data-act="mdlVtPag" data-fid="' + esc(String(l.pid).slice(2)) + '">Lançar pagamento</button>' : '';
+            return '<div class="rl-linha"><div><small>' + esc(l.motivo) + '</small>' + btn + '</div><span>' + sit + '<small>previsto ' + brl(l.previsto) + ' · pago ' + brl(l.pago) + '</small></span></div>';
           }).join('') + '</div>';
       });
       h += '<div class="rl-tot"><span>Subtotal ' + esc(gr.nome) + '</span><span>previsto ' + brl(gr.total.previsto) + ' · pago ' + brl(gr.total.pago) + ' · pendente ' + brl(gr.total.pendente) + (gr.total.maior > 0.004 ? ' · <span style="color:#b91c1c">maior ' + brl(gr.total.maior) + '</span>' : '') + '</span></div></div>';
@@ -368,6 +371,8 @@
     if (a === 'mdlCat') { f.cat = el.dataset.cat; return render(); }
     if (a === 'mdlPDF') return gerarPDF(el.dataset.modo || 'resumido');
     if (a === 'mdlXLS') return exportarXLS();
+    if (a === 'mdlVtQ') { if (S.somenteLeitura) return; UI.vtMes = f.mes; return vtPagarTodos(el.dataset.q); }
+    if (a === 'mdlVtPag') { if (S.somenteLeitura) return; UI.vtMes = f.mes; return vtPagamento(el.dataset.fid); }
   };
   document.addEventListener('change', function (ev) {
     var t = ev.target, campo = t && t.dataset && t.dataset.mdl;

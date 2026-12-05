@@ -82,6 +82,9 @@ def rodar(modo):
                 catch (e) { return {ok: false, erro: String(e)}; } }""", m)
             check(r.get('ok') and r.get('pags', 0) >= 1, modo + ': PDF %s gerado (%s página(s))' % (m, r.get('pags')))
 
+        # 6b) Botões de pagamento de VT (quinzenas) aparecem para o administrador
+        check(P.locator('[data-act="mdlVtQ"]').count() == 2, modo + ': botões "Marcar 1ª/2ª quinzena como paga" aparecem no relatório')
+
         # 7) Sem rolagem lateral no corpo da página
         largura = P.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
         check(largura <= 1, modo + ': sem rolagem horizontal (excesso %spx)' % largura)
