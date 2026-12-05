@@ -180,6 +180,18 @@
       '<div class="rl-kpi ' + (g.maior > 0.004 ? 'maior' : '') + '"><small>Pago a maior</small><b>' + brl(g.maior) + '</b></div>' +
       '</div>';
 
+    // Vale-transporte: mesmos totais da aba Vale-transporte (mês e quinzenas)
+    if (f.cat === 'geral' || f.cat === 'vt') {
+      var vtm = vtModelo(ym).totais;
+      h += '<div class="rl-card"><div class="rl-sec"><b>Vale-transporte no mês</b><span class="small muted">igual à aba Vale-transporte</span></div>' +
+        '<div class="rl-kpis" style="margin:0">' +
+        '<div class="rl-kpi"><small>1ª quinzena</small><b>' + brl(vtm.q1) + '</b></div>' +
+        '<div class="rl-kpi"><small>2ª quinzena</small><b>' + brl(vtm.q2) + '</b></div>' +
+        '<div class="rl-kpi ouro"><small>Total do mês</small><b>' + brl(vtm.mes) + '</b></div>' +
+        '<div class="rl-kpi"><small>Já pago</small><b>' + brl(vtm.pago) + '</b></div>' +
+        '</div></div>';
+    }
+
     // Totais por categoria
     h += '<div class="rl-card"><div class="rl-sec"><b>Total por categoria</b></div><div style="overflow-x:auto"><table class="rl-tabela"><thead><tr><th>Categoria</th><th class="num">Previsto</th><th class="num">Pago</th><th class="num">Pendente</th><th class="num">Maior</th></tr></thead><tbody>' +
       CATS.map(function (c) { var t = d.porCat[c.id]; return '<tr><td><b>' + esc(c.nome) + '</b></td><td class="num">' + brl(t.previsto) + '</td><td class="num">' + brl(t.pago) + '</td><td class="num">' + brl(t.pendente) + '</td><td class="num" style="' + (t.maior > 0.004 ? 'color:#b91c1c;font-weight:700' : '') + '">' + brl(t.maior) + '</td></tr>'; }).join('') +

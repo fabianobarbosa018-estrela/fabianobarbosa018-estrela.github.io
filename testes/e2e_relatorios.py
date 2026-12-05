@@ -40,7 +40,7 @@ def rodar(modo):
         P.wait_for_timeout(500)
 
         # 1) Tela e totais: mesmos números das abas (servCalc)
-        check(P.locator('.rl-kpi').count() == 4, modo + ': painel com 4 totais (previsto, pago, pendente, pago a maior)')
+        check(P.locator('.rl-kpis').first.locator('.rl-kpi').count() == 4, modo + ': painel com 4 totais (previsto, pago, pendente, pago a maior)')
         esperado = P.evaluate("""() => { let prev=0, pago=0, pend=0, maior=0;
             servPrestadores().forEach(p => { const c = servCalc('2026-11', p.id); prev += c.liquido; pago += c.pago; pend += c.pendente; maior += c.aMaior; });
             // VT: cada quinzena entra separada, como no relatório (pendente e pago a maior por quinzena)
