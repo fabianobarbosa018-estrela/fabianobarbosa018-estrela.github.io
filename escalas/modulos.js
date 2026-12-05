@@ -34,6 +34,14 @@
     return { cat: cat, pid: pid, nome: nome, setor: setor || '—', motivo: motivo, previsto: prev, pago: pago, pendente: pend, maior: maior, situacao: sit };
   }
 
+  /* Competência: o saldo que veio do mês anterior (ant) não entra no total deste mês.
+     Pagamento feito neste mês abate primeiro o saldo antigo (como o próprio cálculo da aba);
+     o que sobrar é da competência. O saldo antigo ainda em aberto vai para a consulta de pendências. */
+  function competencia(c) {
+    var ant = +c.ant || 0, pago = +c.pago || 0, antPago = ant > 0 ? Math.min(pago, ant) : 0;
+    return { prev: arred((+c.liquido || 0) - ant), pago: arred(pago - antPago), antAberto: arred(Math.max(0, ant - antPago)) };
+  }
+
   /* Coleta as linhas do mês, já no período escolhido. Cada linha vem do cálculo da própria aba. */
   function coleta(ym, periodo) {
     var rows = [];
@@ -41,18 +49,24 @@
       var diar = grupoDe(p) === 'diaria', cat = diar ? 'diaria' : 'servicos';
       if (diar && periodo !== 'mes') return; // diárias não têm quinzena: aparecem só no mês inteiro
       var c = servCalc(ym, p.id) || {}, nome = nomeCurtoPessoa(p.nome), setor = p.funcao || '—';
-      if (!((c.liquido || 0) > 0.004 || (c.pago || 0) > 0.004)) return;
+      var k = competencia(c);
+      if (!(k.prev > 0.004 || k.pago > 0.004)) return;
       if (diar) {
         var n = Object.keys((c.l && c.l.dias) || {}).length;
-        rows.push(linha(cat, 'p:' + p.id, nome, setor, 'Diárias do mês' + (n ? ' (' + n + ' dia' + (n > 1 ? 's' : '') + ')' : ''), c.liquido, c.pago));
+        rows.push(linha(cat, 'p:' + p.id, nome, setor, 'Diárias do mês' + (n ? ' (' + n + ' dia' + (n > 1 ? 's' : '') + ')' : ''), k.prev, k.pago));
         return;
       }
       var modal = c.modal === 'combinado' ? 'Valor combinado' : 'Mensal 40/60%';
       if (periodo === 'mes') {
-        rows.push(linha(cat, 'p:' + p.id, nome, setor, modal + (c.inicioDia ? ' · começou dia ' + c.inicioDia : ''), c.liquido, c.pago));
+        rows.push(linha(cat, 'p:' + p.id, nome, setor, modal + (c.inicioDia ? ' · começou dia ' + c.inicioDia : ''), k.prev, k.pago));
       } else {
         var x = (c.pagos || []).find(function (y) { return y.id === periodo; });
-        if (x && (x.valor > 0.004 || x.pago)) rows.push(linha(cat, 'p:' + p.id, nome, setor, x.nome + ' (dias ' + x.de + ' a ' + x.ate + ')', x.valor, x.pago ? (x.valorPago != null ? x.valorPago : x.valor) : 0));
+        if (x) {
+          // na 1ª quinzena o valor inclui o saldo antigo: tira a parte que é do mês anterior
+          var antL = periodo === '15' ? (+c.ant || 0) : 0, lp = x.pago ? (x.valorPago != null ? x.valorPago : x.valor) : 0;
+          var apg = antL > 0 ? Math.min(lp, antL) : 0, prevL = x.valor - antL, pagoL = lp - apg;
+          if (prevL > 0.004 || pagoL > 0.004) rows.push(linha(cat, 'p:' + p.id, nome, setor, x.nome + ' (dias ' + x.de + ' a ' + x.ate + ')', prevL, pagoL));
+        }
       }
     });
     var vt = vtModelo(ym);
@@ -67,6 +81,26 @@
       });
     });
     return rows;
+  }
+
+  /* Pendências de meses anteriores: saldo antigo ainda em aberto neste mês e pendências de VT de meses passados */
+  function pendencias(ym) {
+    var rows = [], antes = servMeses().filter(function (m) { return m < ym; });
+    var origem = antes.length ? antes[antes.length - 1] : '';
+    servPrestadores().forEach(function (p) {
+      var c = servCalc(ym, p.id) || {}, aberto = competencia(c).antAberto;
+      if (aberto > 0.004) rows.push({ cat: grupoDe(p) === 'diaria' ? 'diaria' : 'servicos', nome: nomeCurtoPessoa(p.nome), setor: p.funcao || '—', mes: origem, origem: 'Saldo em aberto de meses anteriores', valor: aberto });
+    });
+    Object.keys(S.vt || {}).filter(function (m) { return m < ym; }).sort().forEach(function (m) {
+      (vtModelo(m).linhas || []).forEach(function (l) {
+        ['q1', 'q2'].forEach(function (q) {
+          var sd = arred((l[q].valor || 0) - ((l.pago || {})[q] || 0));
+          if (sd > 0.004) rows.push({ cat: 'vt', nome: nomeCurtoPessoa(l.nome), setor: nomeSetor(l.setorId), mes: m, origem: (q === 'q1' ? '1ª' : '2ª') + ' quinzena · VT', valor: sd });
+        });
+      });
+    });
+    rows.sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR') || a.mes.localeCompare(b.mes); });
+    return { rows: rows, total: arred(rows.reduce(function (a, r) { return a + r.valor; }, 0)) };
   }
 
   /* Aplica os filtros de pessoa, setor e situação (categoria e período já foram aplicados) */
@@ -130,7 +164,9 @@
 
   /* ---------- Tela ---------- */
   function vRelatorios() {
-    var f = estado(), ym = f.mes, d = dados(ym, f);
+    var f = estado(), ym = f.mes;
+    if (f.visao === 'pend') return vPendencias(f, ym);
+    var d = dados(ym, f);
     var css = '.rl{max-width:760px;margin:0 auto}' +
       '.rl-top{display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:10px;margin-bottom:12px}' +
       '.rl-top input[type=month],.rl select{padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card,#fff);color:inherit;font-size:15px;width:100%;min-width:0}' +
@@ -171,6 +207,7 @@
     h += '<div class="rl-top"><div><h1>Relatórios</h1><p class="sub" style="margin:0">' + esc(nomeMes(ym)) + ' · pagamentos registrados</p></div>' +
       '<input type="month" data-mdl="mes" value="' + esc(ym) + '" style="max-width:190px"></div>';
 
+    h += '<div class="rl-tabs"><button class="rl-tab on" data-act="mdlVisao" data-v="mes">Relatório do mês</button><button class="rl-tab" data-act="mdlVisao" data-v="pend">Pendências anteriores</button></div>';
     // Painel
     var g = d.geral;
     h += '<div class="rl-kpis">' +
@@ -211,6 +248,7 @@
       '<div><label>Período</label><select data-mdl="periodo">' + PERIODOS.map(function (p) { return '<option value="' + p[0] + '"' + (f.periodo === p[0] ? ' selected' : '') + '>' + esc(p[1]) + '</option>'; }).join('') + '</select></div>' +
       '<div><label>Situação do pagamento</label><select data-mdl="situacao">' + SITUACOES.map(function (s) { return '<option value="' + s[0] + '"' + (f.situacao === s[0] ? ' selected' : '') + '>' + esc(s[1]) + '</option>'; }).join('') + '</select></div>' +
       '</div>';
+    h += '<p class="small muted" style="margin:-4px 0 10px">Competência: só o que é de ' + esc(nomeMes(ym)) + '. Pagamento feito em outra data continua neste mês. Pendências de meses anteriores ficam na aba ao lado.</p>';
     if (f.periodo !== 'mes') h += '<p class="small muted" style="margin:-4px 0 10px">Na visão por quinzena, cada lote aparece isolado. As diárias ficam só no mês inteiro.</p>';
 
     // Conferência antes da emissão
@@ -244,6 +282,19 @@
       '<div class="rl-exp"><button class="btn pri" data-act="mdlPDF" data-modo="resumido">PDF resumido</button><button class="btn pri" data-act="mdlPDF" data-modo="detalhado">PDF detalhado</button><button class="btn" data-act="mdlXLS" style="grid-column:1 / -1">Excel</button></div></div>';
     h += '</div>';
     return h;
+  }
+
+  function vPendencias(f, ym) {
+    var pend = pendencias(ym), css = '.pd{max-width:760px;margin:0 auto}.pd-l{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}.pd-l small{color:var(--muted,#64748b);display:block}';
+    var h = '<style>' + css + '</style><div class="pd"><div class="rl-top"><div><h1>Relatórios</h1><p class="sub" style="margin:0">Pendências de meses anteriores · consulta separada</p></div>' +
+      '<input type="month" data-mdl="mes" value="' + esc(ym) + '" style="max-width:190px"></div>' +
+      '<div class="rl-tabs"><button class="rl-tab" data-act="mdlVisao" data-v="mes">Relatório do mês</button><button class="rl-tab on" data-act="mdlVisao" data-v="pend">Pendências anteriores</button></div>';
+    h += '<div class="rl-geral"><div class="small" style="text-transform:uppercase;opacity:.85">Em aberto de meses anteriores</div><b>' + brl(pend.total) + '</b><div class="small">Não entra no total de ' + esc(nomeMes(ym)) + '.</div></div>';
+    if (!pend.rows.length) h += '<div class="rl-card"><p class="small muted" style="margin:0">Nenhuma pendência de meses anteriores.</p></div>';
+    else h += '<div class="rl-card">' + pend.rows.map(function (r) {
+      return '<div class="pd-l"><div><b>' + esc(r.nome) + '</b><small>' + esc(r.origem) + ' · competência ' + esc(r.mes ? nomeMes(r.mes) : '—') + '</small></div><b style="color:#b91c1c;white-space:nowrap">' + brl(r.valor) + '</b></div>';
+    }).join('') + '</div>';
+    return h + '</div>';
   }
 
   /* ---------- Impressão (A4) ---------- */
@@ -365,12 +416,13 @@
 
   root.vRelatorios = vRelatorios;
   /* Testes automáticos: lê os mesmos dados da tela, sem gravar nada */
-  root.relTeste = { dados: function (ym, f) { return dados(ym, Object.assign({ cat: 'geral', pessoa: '', setor: '', periodo: 'mes', situacao: 'todas' }, f || {})); }, gerarPDF: function (ym, modo) { return montarPDF(modo, { mes: ym, cat: 'geral', pessoa: '', setor: '', periodo: 'mes', situacao: 'todas' }, dados(ym, { cat: 'geral', pessoa: '', setor: '', periodo: 'mes', situacao: 'todas' })); } };
+  root.relTeste = { pendencias: function (ym) { return pendencias(ym); }, dados: function (ym, f) { return dados(ym, Object.assign({ cat: 'geral', pessoa: '', setor: '', periodo: 'mes', situacao: 'todas' }, f || {})); }, gerarPDF: function (ym, modo) { return montarPDF(modo, { mes: ym, cat: 'geral', pessoa: '', setor: '', periodo: 'mes', situacao: 'todas' }, dados(ym, { cat: 'geral', pessoa: '', setor: '', periodo: 'mes', situacao: 'todas' })); } };
   root.mdlAcao = function (el) {
     var a = el.dataset.act, f = estado();
     if (a === 'mdlCat') { f.cat = el.dataset.cat; return render(); }
     if (a === 'mdlPDF') return gerarPDF(el.dataset.modo || 'resumido');
     if (a === 'mdlXLS') return exportarXLS();
+    if (a === 'mdlVisao') { f.visao = el.dataset.v; return render(); }
     if (a === 'mdlVtQ') { if (S.somenteLeitura) return; UI.vtMes = f.mes; return vtPagarTodos(el.dataset.q); }
     if (a === 'mdlVtPag') { if (S.somenteLeitura) return; UI.vtMes = f.mes; return vtPagamento(el.dataset.fid); }
   };

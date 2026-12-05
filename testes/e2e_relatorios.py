@@ -21,7 +21,9 @@ def seed(ponte):
       ('prestadores','pr_zeta','{"nome":"zeta teste","ativo":true,"ordem":30,"valor":1000,"funcao":"Campo","modalidade":"mensal"}'),
       ('prestadores','pr_alfa','{"nome":"Alfa Teste","ativo":true,"ordem":31,"valor":1621,"funcao":"Cozinha","modalidade":"mensal"}'),
       ('servicos','2026-11__pr_zeta','{"mes":"2026-11","pid":"pr_zeta","dias":{},"pagos":{"15":{"pago":true,"valorPago":400},"fim":{"pago":false}},"adiant":[],"extras":[],"descontos":[]}'),
-      ('servicos','2026-11__pr_alfa','{"mes":"2026-11","pid":"pr_alfa","dias":{},"pagos":{"15":{"pago":true,"valorPago":1621},"fim":{"pago":true,"valorPago":972.6}},"adiant":[],"extras":[],"descontos":[]}')
+      ('servicos','2026-11__pr_alfa','{"mes":"2026-11","pid":"pr_alfa","dias":{},"pagos":{"15":{"pago":true,"valorPago":1621},"fim":{"pago":true,"valorPago":972.6}},"adiant":[],"extras":[],"descontos":[]}'),
+      ('servicos','2026-12__pr_zeta','{"mes":"2026-12","pid":"pr_zeta","dias":{},"pagos":{"15":{"pago":true,"valorPago":700},"fim":{"pago":false}},"adiant":[],"extras":[],"descontos":[]}'),
+      ('servicos','2026-12__pr_alfa','{"mes":"2026-12","pid":"pr_alfa","dias":{},"pagos":{"15":{"pago":true,"valorPago":1621},"fim":{"pago":false}},"adiant":[],"extras":[],"descontos":[]}')
     """)
 
 
@@ -84,6 +86,20 @@ def rodar(modo):
 
         # 6b) Botões de pagamento de VT (quinzenas) aparecem para o administrador
         check(P.locator('[data-act="mdlVtQ"]').count() == 2, modo + ': botões "Marcar 1ª/2ª quinzena como paga" aparecem no relatório')
+
+        # 6c) Virada do mês: a competência não mistura meses
+        #  Zeta: nov deve 600 (fim não pago). Em dez paga 700 na 1ª quinzena: 600 são de novembro, 100 são de dezembro.
+        z_dez = P.evaluate("() => { const d = relTeste.dados('2026-12', {pessoa: 'p:pr_zeta'}); return d.escopo.map(r => [r.previsto, r.pago, r.pendente, r.maior]); }")
+        check(z_dez and abs(z_dez[0][0] - 1000) < 0.01 and abs(z_dez[0][1] - 100) < 0.01 and abs(z_dez[0][2] - 900) < 0.01,
+              modo + ': dezembro mostra só a competência de dezembro (previsto 1.000, pago 100, pendente 900) %s' % z_dez)
+        z_nov = P.evaluate("() => { const d = relTeste.dados('2026-11', {pessoa: 'p:pr_zeta'}); return d.escopo.map(r => [r.previsto, r.pago, r.pendente]); }")
+        check(z_nov and abs(z_nov[0][0] - 1000) < 0.01 and abs(z_nov[0][2] - 600) < 0.01,
+              modo + ': novembro continua com o próprio pendente de 600, sem mudar com o pagamento de dezembro %s' % z_nov)
+        pdez = P.evaluate("() => relTeste.pendencias('2026-12')")
+        quit = [r for r in pdez['rows'] if r['nome'] in ('Zeta Teste', 'Alfa Teste')]
+        check(not quit, modo + ': pendência de novembro quitada em dezembro não aparece nas pendências de dezembro')
+        zs = P.evaluate("() => { const x = relTeste.dados('2026-12', {}); return x.todas.filter(r => r.pid === 'p:pr_zeta').length; }")
+        check(zs == 1, modo + ': nenhum lançamento duplicado na virada (zeta aparece uma vez em dezembro)')
 
         # 7) Sem rolagem lateral no corpo da página
         largura = P.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
