@@ -1,0 +1,193 @@
+/* =====================================================================
+   DIÁRIAS AVULSAS (aba Diaristas, somente administrador).
+   Pessoas sem cadastro: não entram na escala, no VT nem no cadastro de prestadores.
+   Cada lançamento: nome, serviço, data trabalhada (define a competência), valor,
+   situação (pago/pendente), data do pagamento e observação.
+   ===================================================================== */
+(function (root) {
+  'use strict';
+  var MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  var salvando = false;
+
+  function av() { return (UI.av = UI.av || { hist: false }); }
+  function dBR(iso) { if (!iso) return '—'; var p = String(iso).slice(0, 10).split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : String(iso); }
+  function nomeMesAv(ym) { return MESES[+ym.slice(5, 7) - 1] + ' de ' + ym.slice(0, 4); }
+  function brlAv(v) { return 'R$ ' + servMoeda(v); }
+  function mesFechado(ym) { return (S.competencias || []).some(function (c) { return c.id === ym && c.status === 'encerrado'; }); }
+  function todas() { return (S.avulsos || []).slice(); }
+  function doMes(ym) { return todas().filter(function (a) { return a.comp === ym; }); }
+  function ordena(lista) {
+    return lista.sort(function (a, b) { return (a.dataTrab || '').localeCompare(b.dataTrab || '') || a.nome.localeCompare(b.nome, 'pt-BR'); });
+  }
+  function pagoEm(a) { return a.situacao === 'pago'; }
+
+  /* Bloco exibido dentro da aba Diaristas */
+  function bloco() {
+    var ym = UI.servMes, lista = ordena(av().hist ? todas() : doMes(ym)), fechado = mesFechado(ym), adm = ehAdmin();
+    var pago = 0, pend = 0;
+    lista.forEach(function (a) { if (pagoEm(a)) pago += +a.valor || 0; else pend += +a.valor || 0; });
+    var h = '<div class="card mb" id="avulsasBloco">';
+    h += '<div class="row" style="gap:8px;flex-wrap:wrap"><div style="flex:1;min-width:0"><b>Diárias avulsas</b> <span class="small muted">· pessoas sem cadastro · ' + (av().hist ? 'histórico completo' : nomeMesAv(ym)) + '</span></div>';
+    h += '<button class="btn sm" data-act="avulHist">' + (av().hist ? 'Só este mês' : 'Ver histórico') + '</button>';
+    if (adm && !fechado && !av().hist) h += '<button class="btn sm pri" data-act="avulNovo">+ Diária avulsa</button>';
+    h += '</div>';
+    if (!lista.length) {
+      h += '<p class="small muted" style="margin:8px 0 0">Nenhuma diária avulsa ' + (av().hist ? 'lançada.' : 'nesta competência.') + '</p>';
+    } else {
+      h += '<div style="overflow-x:auto;margin-top:8px"><table class="tbl" style="width:100%;font-size:13px"><thead><tr><th>Nome</th><th>Serviço</th><th>Trabalhado</th><th class="num">Valor</th><th>Situação</th><th></th></tr></thead><tbody>';
+      lista.forEach(function (a) {
+        var sit = pagoEm(a) ? '<span style="color:#0f4c5c;font-weight:700">Pago ' + dBR(a.dataPag) + '</span>' : '<span style="color:#8a6414;font-weight:700">Pendente</span>';
+        var acoes = '';
+        if (adm && !fechado) {
+          acoes += pagoEm(a) ? '<button class="btn sm" data-act="avulDesfazer" data-id="' + esc(a.id) + '">Desfazer pagamento</button>' : '<button class="btn sm pri" data-act="avulBaixa" data-id="' + esc(a.id) + '">Dar baixa</button>';
+          acoes += ' <button class="btn sm" data-act="avulEditar" data-id="' + esc(a.id) + '">Editar</button>';
+        }
+        if (pagoEm(a)) acoes += ' <button class="btn sm" data-act="avulRecibo" data-id="' + esc(a.id) + '">Recibo</button>';
+        h += '<tr><td><b>' + esc(a.nome) + '</b>' + (a.obs ? '<div class="small muted">' + esc(a.obs) + '</div>' : '') + '</td><td>' + esc(a.servico || '') + '</td><td>' + dBR(a.dataTrab) + '</td><td class="num">' + brlAv(a.valor) + '</td><td>' + sit + '</td><td style="white-space:nowrap">' + acoes + '</td></tr>';
+      });
+      h += '</tbody></table></div>';
+      h += '<div class="row small" style="gap:14px;margin-top:8px;flex-wrap:wrap"><span>Pago: <b>' + brlAv(pago) + '</b></span><span>Pendente: <b>' + brlAv(pend) + '</b></span></div>';
+    }
+    return h + '</div>';
+  }
+
+  function campo(id, rotulo, tipo, valor, extra) {
+    return '<label class="small" style="display:block;margin-bottom:8px">' + rotulo + '<input id="' + id + '" type="' + tipo + '" value="' + esc(valor == null ? '' : valor) + '" style="width:100%;margin-top:3px" ' + (extra || '') + '></label>';
+  }
+
+  /* Formulário de novo lançamento / edição */
+  function formulario(a) {
+    a = a || {};
+    var pago = a.situacao === 'pago';
+    var html = '<div class="mh">' + (a.id ? 'Editar diária avulsa' : '+ Diária avulsa') + '</div><div class="mbd">' +
+      campo('avNome', 'Nome da pessoa', 'text', a.nome || '', 'maxlength="80"') +
+      campo('avServico', 'Serviço realizado', 'text', a.servico || '', 'maxlength="120" placeholder="Ex.: limpeza da piscina"') +
+      campo('avDataTrab', 'Data trabalhada', 'date', a.dataTrab || C.hojeISO()) +
+      campo('avValor', 'Valor da diária (R$)', 'number', a.valor != null ? a.valor : '', 'min="0" step="0.01" inputmode="decimal"') +
+      '<label class="small" style="display:block;margin-bottom:8px">Situação<select id="avSit" style="width:100%;margin-top:3px"><option value="pendente"' + (pago ? '' : ' selected') + '>Pendente</option><option value="pago"' + (pago ? ' selected' : '') + '>Pago</option></select></label>' +
+      '<div id="avDataPagBox" style="' + (pago ? '' : 'display:none') + '">' + campo('avDataPag', 'Data do pagamento', 'date', a.dataPag || C.hojeISO()) + '</div>' +
+      campo('avObs', 'Observação (opcional)', 'text', a.obs || '', 'maxlength="160"') +
+      '<div id="avErro" class="small" style="color:#b91c1c;min-height:16px"></div></div>' +
+      '<div class="mf"><button class="btn" data-av="cancelar">Cancelar</button><button class="btn pri" data-av="salvar">Salvar</button></div>';
+    return html;
+  }
+
+  function lerForm(w) {
+    var v = function (id) { var el = w.querySelector('#' + id); return el ? el.value.trim() : ''; };
+    return { nome: v('avNome'), servico: v('avServico'), dataTrab: v('avDataTrab'), valor: Math.round((+v('avValor').replace(',', '.') || 0) * 100) / 100, situacao: v('avSit'), dataPag: v('avSit') === 'pago' ? v('avDataPag') : '', obs: v('avObs') };
+  }
+  function validar(d) {
+    if (!d.nome) return 'Informe o nome da pessoa.';
+    if (!d.servico) return 'Informe o serviço realizado.';
+    if (!d.dataTrab) return 'Informe a data trabalhada.';
+    if (!(d.valor > 0)) return 'Informe o valor da diária.';
+    if (d.situacao === 'pago' && !d.dataPag) return 'Informe a data do pagamento.';
+    return '';
+  }
+
+  function abrirForm(a) {
+    var w = abrirModal(formulario(a));
+    var sit = w.querySelector('#avSit'), box = w.querySelector('#avDataPagBox');
+    sit.onchange = function () { box.style.display = sit.value === 'pago' ? '' : 'none'; };
+    w.querySelector('[data-av="cancelar"]').onclick = function () { fecharModal(w); };
+    w.querySelector('[data-av="salvar"]').onclick = async function () {
+      if (salvando) return;
+      var d = lerForm(w), erro = validar(d);
+      if (erro) { w.querySelector('#avErro').textContent = erro; return; }
+      var atual = a && a.id ? a : null;
+      var virouPago = d.situacao === 'pago' && !(atual && atual.situacao === 'pago');
+      var comp = d.dataTrab.slice(0, 7);
+      if (mesFechado(comp) || (atual && mesFechado(atual.comp))) { w.querySelector('#avErro').textContent = 'Esse mês está encerrado. Só o administrador pode reabrir.'; return; }
+      if (virouPago) {
+        var ok = await modalMsg('Confirmar pagamento', '<p>Confirmar o pagamento de <b>' + brlAv(d.valor) + '</b> para <b>' + esc(d.nome) + '</b>?</p><p class="small muted">Entra no relatório de ' + esc(nomeMesAv(comp)) + ' em Diárias avulsas, com a data ' + dBR(d.dataPag) + '.</p>', [{ t: 'Voltar', v: false }, { t: 'Confirmar', c: 'pri', v: true }]);
+        if (!ok) return;
+      }
+      salvando = true;
+      try {
+        var id = atual ? atual.id : 'av' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+        await Store.set('avulsos', id, Object.assign({}, atual || {}, d, { id: id, comp: comp, por: S.usuarioNome || 'Administrador', editadoEm: new Date().toISOString() }));
+        fecharModal(w); toast(virouPago ? 'Pagamento registrado: ' + brlAv(d.valor) + ' para ' + d.nome + '.' : 'Diária avulsa salva.');
+      } catch (e) { if (e && e.message !== 'perm' && e.message !== 'ro' && e.message !== 'encerrado') toast('Não foi possível salvar. Tente de novo.'); }
+      finally { salvando = false; }
+    };
+  }
+
+  function baixa(id) {
+    var a = todas().find(function (x) { return x.id === id; }); if (!a) return;
+    if (mesFechado(a.comp)) return toast('Esse mês está encerrado.');
+    var w = abrirModal('<div class="mh">Dar baixa</div><div class="mbd"><p>Pagamento de <b>' + brlAv(a.valor) + '</b> para <b>' + esc(a.nome) + '</b>.</p>' +
+      '<label class="small" style="display:block">Data do pagamento<input id="avBaixaData" type="date" value="' + C.hojeISO() + '" style="width:100%;margin-top:3px"></label>' +
+      '<div id="avErro" class="small" style="color:#b91c1c;min-height:16px"></div></div>' +
+      '<div class="mf"><button class="btn" data-av="cancelar">Cancelar</button><button class="btn pri" data-av="ok">Confirmar pagamento</button></div>');
+    w.querySelector('[data-av="cancelar"]').onclick = function () { fecharModal(w); };
+    w.querySelector('[data-av="ok"]').onclick = async function () {
+      if (salvando) return;
+      var dataPag = w.querySelector('#avBaixaData').value;
+      if (!dataPag) { w.querySelector('#avErro').textContent = 'Informe a data do pagamento.'; return; }
+      salvando = true;
+      try {
+        await Store.set('avulsos', a.id, Object.assign({}, a, { situacao: 'pago', dataPag: dataPag, por: S.usuarioNome || 'Administrador', editadoEm: new Date().toISOString() }));
+        fecharModal(w); toast('Pagamento registrado: ' + brlAv(a.valor) + ' para ' + a.nome + '.');
+      } catch (e) { if (e && e.message !== 'perm' && e.message !== 'ro' && e.message !== 'encerrado') toast('Não foi possível registrar. Tente de novo.'); }
+      finally { salvando = false; }
+    };
+  }
+  async function desfazer(id) {
+    var a = todas().find(function (x) { return x.id === id; }); if (!a) return;
+    if (mesFechado(a.comp)) return toast('Esse mês está encerrado.');
+    var ok = await modalMsg('Desfazer pagamento', '<p>O pagamento de <b>' + brlAv(a.valor) + '</b> para <b>' + esc(a.nome) + '</b> volta a pendente e sai do relatório. O lançamento continua no histórico.</p>', [{ t: 'Cancelar', v: false }, { t: 'Desfazer', c: 'danger', v: true }]);
+    if (!ok) return;
+    try {
+      await Store.set('avulsos', a.id, Object.assign({}, a, { situacao: 'pendente', dataPag: '', por: S.usuarioNome || 'Administrador', editadoEm: new Date().toISOString() }));
+      toast('Pagamento desfeito.');
+    } catch (e) { if (e && e.message !== 'perm' && e.message !== 'ro' && e.message !== 'encerrado') toast('Não foi possível desfazer. Tente de novo.'); }
+  }
+
+  /* Recibo em PDF (mesmo padrão visual dos relatórios) */
+  async function recibo(id) {
+    var a = todas().find(function (x) { return x.id === id; }); if (!a) return;
+    try { await carregarScript('libs/jspdf.umd.min.js'); }
+    catch (e) { return modalMsg('Erro', '<p>Não foi possível carregar o gerador de PDF.</p>'); }
+    var doc = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    var img = await logoPdfData();
+    if (img) { try { doc.addImage(img, 'PNG', 10, 10, 40, 14); } catch (e) { } }
+    doc.setTextColor(15, 76, 92); doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.text('RECIBO', 200, 20, { align: 'right' });
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(90, 90, 90);
+    doc.text('Hotel Fazenda Oásis · CNPJ 52.756.106/0001-13', 200, 26, { align: 'right' });
+    doc.setDrawColor(212, 162, 55); doc.setLineWidth(0.9); doc.line(10, 32, 200, 32);
+    doc.setTextColor(30, 30, 30); doc.setFontSize(11);
+    var linhas = [
+      'Recebi do Hotel Fazenda Oásis a quantia de ' + brlAv(a.valor) + '.',
+      'Referente a: diária avulsa — ' + (a.servico || '') + '.',
+      'Data trabalhada: ' + dBR(a.dataTrab) + '.   Data do pagamento: ' + dBR(a.dataPag) + '.',
+      a.obs ? 'Observação: ' + a.obs : ''
+    ].filter(Boolean);
+    var y = 50; linhas.forEach(function (l) { var quebra = doc.splitTextToSize(l, 180); doc.text(quebra, 10, y); y += quebra.length * 6 + 3; });
+    doc.setFontSize(12); doc.setFont('helvetica', 'bold'); doc.text('Nome: ' + a.nome, 10, y + 8);
+    doc.setDrawColor(90, 90, 90); doc.setLineWidth(0.3); doc.line(10, y + 40, 110, y + 40);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(90, 90, 90); doc.text('Assinatura de quem recebeu — ' + a.nome, 10, y + 45);
+    doc.text('Emitido em ' + new Date().toLocaleDateString('pt-BR') + ' por ' + (S.usuarioNome || 'Administrador'), 10, 285);
+    await salvarArquivo('Recibo-diaria-' + a.nome.replace(/[^\w]+/g, '_') + '-' + a.dataTrab + '.pdf', doc.output('blob'));
+  }
+
+  /* Ações (acionadas pelos botões com data-act="avul…") */
+  root.avulAcao = function (el) {
+    var a = el.dataset.act, id = el.dataset.id;
+    if (!ehAdmin()) return toast('Só o administrador pode fazer isso.');
+    if (a === 'avulHist') { av().hist = !av().hist; return render(); }
+    if (a === 'avulNovo') return abrirForm(null);
+    if (a === 'avulEditar') { var x = todas().find(function (y) { return y.id === id; }); return x && abrirForm(x); }
+    if (a === 'avulBaixa') return baixa(id);
+    if (a === 'avulDesfazer') return desfazer(id);
+    if (a === 'avulRecibo') return recibo(id);
+  };
+
+  /* Insere o bloco na aba Diaristas (sem criar menu novo) */
+  var base = window.vServicos;
+  window.vServicos = function () {
+    var h = base();
+    if (UI.servGrupo === 'diaria' && typeof ehAdmin === 'function' && ehAdmin()) return h + bloco();
+    return h;
+  };
+  root.avulBloco = bloco;
+})(window);

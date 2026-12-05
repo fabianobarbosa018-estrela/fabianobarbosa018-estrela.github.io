@@ -9,6 +9,7 @@
   var CATS = [
     { id: 'servicos', nome: 'Serviços prestados' },
     { id: 'diaria', nome: 'Diárias' },
+    { id: 'diariaAvulsa', nome: 'Diárias avulsas' },
     { id: 'vt', nome: 'Vale-transporte' }
   ];
   var INICIO = '2026-11'; // o sistema começou em novembro/2026: meses anteriores não entram em nenhum relatório
@@ -80,12 +81,23 @@
     return out;
   }
 
+  /* Diárias avulsas: pagamento conta na competência do dia trabalhado, na data do pagamento */
+  function evAvulsas() {
+    var out = [];
+    (S.avulsos || []).forEach(function (a) {
+      if (a.situacao !== 'pago' || !a.dataPag || !(+a.valor > 0)) return;
+      out.push(ev('diariaAvulsa', 'av:' + a.id, _capNome(a.nome || ''), '', (a.servico || '') + ' · trabalhado em ' + dataBR(a.dataTrab), a.valor, a.dataPag, String(a.comp || (a.dataTrab || '').slice(0, 7)), false));
+    });
+    return out;
+  }
+
   /* Todos os pagamentos lançados, de todas as competências (ao vivo) */
   function eventosVivos() {
     var meses = {};
     servMeses().forEach(function (m) { if (m >= INICIO) meses[m] = true; });
     Object.keys(S.vt || {}).forEach(function (m) { if (m >= INICIO) meses[m] = true; });
-    var out = [];
+    (S.avulsos || []).forEach(function (a) { var m = String(a.comp || ''); if (m >= INICIO) meses[m] = true; });
+    var out = evAvulsas();
     Object.keys(meses).sort().forEach(function (m) { out = out.concat(evServicos(m), evVT(m)); });
     return out;
   }
@@ -213,11 +225,12 @@
       (!ehAdmin() ? '' : '<div class="rl-exp" style="grid-template-columns:1fr">' + (fechado ? '<button class="btn" data-act="mdlReabrir" data-m="' + esc(ym) + '">Reabrir mês</button>' : '<button class="btn pri" data-act="mdlEncerrar" data-m="' + esc(ym) + '">Encerrar mês</button>') + '</div>') + '</div>';
 
     // Principais totais: apenas o que foi pago
-    var t = d.todos.length ? d.porCat : { servicos: 0, diaria: 0, vt: 0 };
+    var t = d.todos.length ? d.porCat : { servicos: 0, diaria: 0, diariaAvulsa: 0, vt: 0 };
     h += '<div class="rl-kpis">' +
       '<div class="rl-kpi total"><small>Total pago no mês</small><b>' + brl(d.total) + '</b></div>' +
       '<div class="rl-kpi"><small>Serviços prestados</small><b>' + brl(t.servicos) + '</b></div>' +
       '<div class="rl-kpi"><small>Diárias</small><b>' + brl(t.diaria) + '</b></div>' +
+      '<div class="rl-kpi"><small>Diárias avulsas</small><b>' + brl(t.diariaAvulsa) + '</b></div>' +
       '<div class="rl-kpi"><small>Vale-transporte</small><b>' + brl(t.vt) + '</b></div>' +
       '</div>';
 
@@ -287,9 +300,9 @@
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(80, 80, 80);
     doc.text('Emitido por: ' + emitidoPor + '   ·   Somente pagamentos efetivamente realizados nesta competência', 10, y);
     y += 4;
-    var resumo = [['Serviços prestados', brl(d.porCat.servicos)], ['Diárias', brl(d.porCat.diaria)], ['Vale-transporte', brl(d.porCat.vt)], ['TOTAL PAGO NO MÊS', brl(d.total)]];
+    var resumo = CATS.map(function (c) { return [c.nome, brl(d.porCat[c.id] || 0)]; }).concat([['TOTAL PAGO NO MÊS', brl(d.total)]]);
     doc.autoTable(tabelaOpts(y + 2, ['Categoria', 'Pago no mês'], resumo.map(function (r, i) {
-      return i === 3 ? [celula(r[0], { fontStyle: 'bold', fillColor: PETROLEO, textColor: [255, 255, 255] }), celula(r[1], { fontStyle: 'bold', fillColor: PETROLEO, textColor: [255, 255, 255], halign: 'right' })] : [r[0], { content: r[1], styles: { halign: 'right' } }];
+      return i === resumo.length - 1 ? [celula(r[0], { fontStyle: 'bold', fillColor: PETROLEO, textColor: [255, 255, 255] }), celula(r[1], { fontStyle: 'bold', fillColor: PETROLEO, textColor: [255, 255, 255], halign: 'right' })] : [r[0], { content: r[1], styles: { halign: 'right' } }];
     }), {}));
     y = doc.lastAutoTable.finalY + 6;
     if (modo === 'detalhado') {

@@ -35,3 +35,21 @@ begin
   end if;
 end
 $do$;
+
+-- PAGAMENTOS AVULSOS: coleção 'avulsos' (pessoas sem cadastro). Só o administrador grava (esc_salvar já recusa os demais).
+-- 1) aceita o nome 'avulsos' na tabela esc_docs; 2) mês encerrado também não recebe avulso (pela competência antiga ou nova).
+do $do$
+declare n text; d text; ancora text := E'  -- Fechamento mensal: competência encerrada não recebe lançamento';
+begin
+  select conname into n from pg_constraint where conrelid = 'esc_docs'::regclass and contype = 'c' and pg_get_constraintdef(oid) like '%competencias%' and pg_get_constraintdef(oid) not like '%avulsos%' limit 1;
+  if n is not null then
+    execute format('alter table esc_docs drop constraint %I', n);
+    execute format('alter table esc_docs add constraint %I check (colecao = any (array[''setores'',''funcionarios'',''escalas'',''auditoria'',''config'',''vt'',''envios'',''prestadores'',''servicos'',''orcamentos'',''orcCatalogo'',''rh'',''rh_docs'',''despesas'',''avaliacoes'',''destaques'',''ordens'',''competencias'',''avulsos'']::text[]))', n);
+  end if;
+  d := pg_get_functiondef('esc_salvar'::regproc);
+  if position('avulsos' in d) = 0 then
+    d := replace(d, ancora, E'  if p_colecao = ''avulsos'' and exists (select 1 from esc_docs c where c.colecao = ''competencias'' and not c.apagado and c.dados ->> ''status'' = ''encerrado'' and c.id in (coalesce(p_dados ->> ''comp'', ''''), coalesce(v_old ->> ''comp'', ''''))) then raise exception ''MES_ENCERRADO'' using errcode = ''P0001''; end if;\n' || ancora);
+    execute d;
+  end if;
+end
+$do$;

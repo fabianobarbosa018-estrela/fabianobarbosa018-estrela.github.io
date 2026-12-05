@@ -2167,8 +2167,9 @@ const Store = {
   async set(col, id, data) {
     if (S.somenteLeitura) { toast(S.modo === 'nuvem' ? 'Sem conexão: não é possível alterar agora.' : 'Você tem acesso somente leitura.'); throw new Error('ro'); }
     if (!podeGravar(col)) { toast('Você não tem permissão para esta alteração.'); throw new Error('perm'); }
-    if (['servicos', 'vt', 'escalas'].includes(col) && (S.competencias || []).some(c => c.id === String(id).slice(0, 7) && c.status === 'encerrado')) {
-      toast('Mês de ' + String(id).slice(0, 7) + ' encerrado. Só o administrador pode reabrir.'); throw new Error('encerrado');
+    const mesRef = col === 'avulsos' ? String(data.comp || '') : String(id).slice(0, 7);
+    if (['servicos', 'vt', 'escalas', 'avulsos'].includes(col) && (S.competencias || []).some(c => c.id === mesRef && c.status === 'encerrado')) {
+      toast('Mês de ' + mesRef + ' encerrado. Só o administrador pode reabrir.'); throw new Error('encerrado');
     }
     const limpo = JSON.parse(JSON.stringify(data));
     delete limpo.id;
@@ -5822,6 +5823,7 @@ document.addEventListener('click', async ev => {
   }
   if (act && act.startsWith('orc') && window.orcAcao) return window.orcAcao(el, ev);
   if (act && act.startsWith('mdl') && window.mdlAcao) return window.mdlAcao(el, ev);
+  if (act && act.startsWith('avul') && window.avulAcao) return window.avulAcao(el, ev);
   if (act && act.startsWith('ord') && window.ordAcao) return window.ordAcao(el, ev);
   if (act && act.startsWith('rsc') && window.rescisaoAcao) return window.rescisaoAcao(el, ev);
   if (act && act.startsWith('rcb') && window.reciboAcao) return window.reciboAcao(el, ev);
@@ -6132,7 +6134,8 @@ Store.init();
 <script src="orcamentos.js?v=1813"></script>
 <script src="atestados_ler.js?v=1711b"></script>
 <script src="atestados.js?v=1811b"></script>
-<script src="modulos.js?v=7"></script>
+<script src="modulos.js?v=8"></script>
+<script src="avulsos.js?v=1"></script>
 <script src="ordens.js?v=12"></script>
 <script src="rescisao.js?v=1"></script>
 <script src="recibo.js?v=23"></script>

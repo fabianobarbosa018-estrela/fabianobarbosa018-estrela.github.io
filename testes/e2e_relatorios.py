@@ -42,7 +42,7 @@ def rodar(modo):
         P.evaluate("() => { UI.mdl = {rel: {mes: '2026-11', cat: 'todas'}}; render(); }"); P.wait_for_timeout(500)
 
         # 1) Tela: só totais pagos + detalhamento; sem botões de baixa nem previsões
-        check(P.locator('.rl-kpis').first.locator('.rl-kpi').count() == 4, modo + ': painel com 4 totais pagos')
+        check(P.locator('.rl-kpis').first.locator('.rl-kpi').count() == 5, modo + ': painel com 4 totais pagos')
         check(P.locator('[data-act="mdlVtQ"], [data-act="mdlVtPag"]').count() == 0, modo + ': sem botões de baixa na aba Relatórios')
         check(P.locator('[data-act="mdlVisao"]').count() == 0 and 'Pendências' not in P.locator('.rl').inner_text(), modo + ': sem pendências/previsões na aba Relatórios')
 
