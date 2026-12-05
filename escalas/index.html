@@ -2803,8 +2803,13 @@ function vServicos() {
   h += `<div class="svc-cards">${calcs.map(c => {
     const q = pagLinha(c), nm = _capNome(c.p.nome || ''), nDias = Object.keys(c.l.dias || {}).length;
     const pix = c.p.pix ? `<div class="svc-pix">PIX ${esc(c.p.pix)}${c.p.titular ? ' · ' + esc(c.p.titular) : ''}</div>` : '';
-    // Botão "Já pago": marca este lote como pago (ou desfaz, se já estiver pago)
-    const acao = svFull && lote && c.modal !== 'diaria' && q.valor > 0 ? `<button class="btn sm" data-act="servPagar" data-pid="${c.p.id}" data-lote="${esc(q.id)}">${q.pagoOk ? 'Desfazer pagamento' : 'Já pago'}</button>` : '';
+    // "Já pago" marca o lote como pago; se o lote já foi pago mas ficou valor, mostra "Pagar diferença"
+    const difLote = q.pagoOk ? r2(q.valor - q.pago) : 0;
+    const acao = svFull && lote && c.modal !== 'diaria' && q.valor > 0
+      ? (!q.pagoOk
+        ? `<button class="btn sm" data-act="servPagar" data-pid="${c.p.id}" data-lote="${esc(q.id)}">Já pago</button>`
+        : (difLote > 0.004 ? `<button class="btn sm pri" data-act="servPagarDif" data-pid="${c.p.id}" data-lote="${esc(q.id)}">Pagar diferença R$ ${servMoeda(difLote)}</button>` : '') + `<button class="btn sm" data-act="servPagar" data-pid="${c.p.id}" data-lote="${esc(q.id)}">Desfazer pagamento</button>`)
+      : '';
     // No lote Fim do mês, o cartão mostra o que já foi pago no mês inteiro e o saldo do mês
     const mostraMes = !!(lote && lote.id === 'fim' && c.modal !== 'diaria');
     const vPago = mostraMes ? c.pago : q.pago, vSaldo = mostraMes ? c.saldo : q.saldo;
