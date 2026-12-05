@@ -2569,10 +2569,10 @@ function servBaixaLanc(atual, loteId, valor, data) {
   return { pagosDia: lista };
 }
 /* Monta o que gravar para um pagamento: diarista entra na lista; os outros, no lote */
-function servPatchPagar(atual, loteId, valor, data) {
-  if (loteId === 'mesd') { const lista = servListaDia(atual).slice(); lista.push({ id: 'p' + Date.now(), valor: r2(valor), data }); return { pagosDia: lista }; }
+function servPatchPagar(atual, loteId, valor, data, por) {
+  if (loteId === 'mesd') { const lista = servListaDia(atual).slice(); lista.push({ id: 'p' + Date.now(), valor: r2(valor), data, por: por || '' }); return { pagosDia: lista }; }
   const pagos = Object.assign({}, servPagosDoc(atual));
-  pagos[loteId] = Object.assign({}, pagos[loteId], { pago: true, valorPago: r2(valor), data, pagoEm: data });
+  pagos[loteId] = Object.assign({}, pagos[loteId], { pago: true, valorPago: r2(valor), data, pagoEm: data, pagoPor: por || '' });
   return { pagos };
 }
 /* Dias do mês que não estão em nenhum lote do grupo */
@@ -2918,13 +2918,23 @@ async function servAjSalvar(el) {
   const vi = w.querySelector('#ajValor'); if (vi) patch.valor = r2(vi.value);
   const ii = w.querySelector('#ajInicio'); if (ii) { const d = Math.round(+ii.value || 0); patch.inicioDia = d > 1 && d <= 30 ? d : null; }
   fecharModal(w);
-  try { await servSalvar(mes, pid, patch); log('servicos', 'Ajustes de ' + ((S.prestadores.find(x => x.id === pid) || {}).nome || '') + ' em ' + mes); } catch (e) { }
+  try { await servSalvar(mes, pid, patch); log('servicos', 'Ajustes de ' + ((S.prestadores.find(x => x.id === pid) || {}).nome || '') + ' em ' + mes); } catch (e) { toast('Não foi possível salvar os ajustes. Tente de novo.'); }
   render();
 }
 /* Marca ou desmarca como pago um lote de um prestador, com confirmação */
 /* Paga só a diferença de um lote já pago (diárias lançadas depois do pagamento) */
+/* Trava contra cliques repetidos: enquanto um pagamento do mesmo lote está em andamento, não abre outro */
+const _pagEmAndamento = {};
+async function servPagarTrava(chave, fn) {
+  if (_pagEmAndamento[chave]) return;
+  _pagEmAndamento[chave] = true;
+  try { return await fn(); } finally { delete _pagEmAndamento[chave]; }
+}
 async function servPagarDiferenca(mes, pid, loteId) {
   if (loteId === 'mesd') return servDiaPagar(mes, pid);
+  return servPagarTrava('dif|' + mes + '|' + pid + '|' + loteId, () => servPagarDifExec(mes, pid, loteId));
+}
+async function servPagarDifExec(mes, pid, loteId) {
   const c = servCalc(mes, pid), x = c.pagos.find(y => y.id === loteId);
   if (!x || !x.pago) return;
   const dif = r2(x.valor - (x.valorPago != null ? x.valorPago : x.valor));
@@ -2935,12 +2945,16 @@ async function servPagarDiferenca(mes, pid, loteId) {
     [{ t: 'Cancelar', v: false }, { t: 'Confirmar pagamento', c: 'pri', v: true }]);
   if (!ok) return;
   const novo = Object.assign({}, servPagosDoc(c.l));
-  novo[loteId] = Object.assign({}, novo[loteId], { pago: true, valorPago: x.valor, pagoEm: hojeISO() });
-  try { await servSalvar(mes, pid, { pagos: novo }); log('servicos', 'Pago (diferença): ' + nome + ' · ' + mes + ' · ' + x.nome + ' · R$ ' + servMoeda(dif)); } catch (e) { toast('Não foi possível salvar o pagamento. Tente de novo.'); }
+  novo[loteId] = Object.assign({}, novo[loteId], { pago: true, valorPago: x.valor, pagoEm: C.hojeISO(), pagoPor: S.usuarioNome || (S.papel === 'admin' ? 'Administrador' : '') });
+  try { await servSalvar(mes, pid, { pagos: novo }); log('servicos', 'Pago (diferença): ' + nome + ' · ' + mes + ' · ' + x.nome + ' · R$ ' + servMoeda(dif)); toast('Pagamento registrado: R$ ' + servMoeda(dif) + ' para ' + nome + '.'); }
+  catch (e) { toast('Não foi possível salvar o pagamento. Tente de novo.'); }
   render();
 }
 async function servPagar(mes, pid, loteId) {
   if (loteId === 'mesd') return servDiaPagar(mes, pid);
+  return servPagarTrava('pag|' + mes + '|' + pid + '|' + loteId, () => servPagarExec(mes, pid, loteId));
+}
+async function servPagarExec(mes, pid, loteId) {
   const c = servCalc(mes, pid), x = c.pagos.find(y => y.id === loteId);
   if (!x) return;
   const desfazer = x.pago, nome = _capNome((c.p || {}).nome || '');
@@ -2951,12 +2965,16 @@ async function servPagar(mes, pid, loteId) {
   const novo = Object.assign({}, servPagosDoc(c.l));
   novo[loteId] = desfazer
     ? Object.assign({}, novo[loteId], { pago: false, valorPago: undefined })
-    : Object.assign({}, novo[loteId], { pago: true, valorPago: x.valor, pagoEm: hojeISO() });
-  try { await servSalvar(mes, pid, { pagos: novo }); log('servicos', (desfazer ? 'Pagamento desfeito: ' : 'Pago: ') + nome + ' · ' + mes + ' · ' + x.nome + ' · R$ ' + servMoeda(x.valor)); } catch (e) { toast('Não foi possível salvar o pagamento. Tente de novo.'); }
+    : Object.assign({}, novo[loteId], { pago: true, valorPago: x.valor, pagoEm: C.hojeISO(), pagoPor: S.usuarioNome || (S.papel === 'admin' ? 'Administrador' : '') });
+  try { await servSalvar(mes, pid, { pagos: novo }); log('servicos', (desfazer ? 'Pagamento desfeito: ' : 'Pago: ') + nome + ' · ' + mes + ' · ' + x.nome + ' · R$ ' + servMoeda(x.valor)); toast(desfazer ? 'Pagamento desfeito.' : 'Pagamento registrado: R$ ' + servMoeda(x.valor) + ' para ' + nome + '.'); }
+  catch (e) { toast('Não foi possível salvar o pagamento. Tente de novo.'); }
   render();
 }
 /* Marca como pago, de uma vez, todos os pendentes do grupo escolhido num lote */
 async function servPagarGrupo(mes, loteId) {
+  return servPagarTrava('grp|' + mes + '|' + loteId + '|' + (UI.servGrupo || ''), () => servPagarGrupoExec(mes, loteId));
+}
+async function servPagarGrupoExec(mes, loteId) {
   const lotesG = servLotesMes(mes, UI.servGrupo || 'diaria'), idxG = lotesG.findIndex(x => x.id === loteId);
   const lote = lotesG[idxG];
   if (!lote) return;
@@ -2972,10 +2990,12 @@ async function servPagarGrupo(mes, loteId) {
     `<p>Marcar como pagos <b>${alvo.length}</b> pagamento(s) de <b>${esc(nomeCurto(lote.nome))}</b> (${servMesNome(mes)}), ${esc(servGrupoNome[UI.servGrupo || 'diaria'].toLowerCase())}, total <b>R$ ${servMoeda(total)}</b>?</p><ul>${lista}</ul>`,
     [{ t: 'Cancelar', v: false }, { t: 'Confirmar pagamentos', c: 'pri', v: true }]);
   if (!ok) return;
+  let falhas = 0;
   for (const o of alvo) {
-    try { await servSalvar(mes, o.pid, servPatchPagar(S.servicos[servKey(mes, o.pid)] || {}, loteId, o.pend, hojeISO())); } catch (e) { }
+    try { await servSalvar(mes, o.pid, servPatchPagar(S.servicos[servKey(mes, o.pid)] || {}, loteId, o.pend, C.hojeISO(), S.usuarioNome || (S.papel === 'admin' ? 'Administrador' : ''))); } catch (e) { falhas++; }
   }
-  log('servicos', 'Pagos em lote: ' + lote.nome + ' · ' + alvo.length + ' pessoa(s) · R$ ' + servMoeda(total));
+  log('servicos', 'Pagos em lote: ' + lote.nome + ' · ' + (alvo.length - falhas) + ' pessoa(s) · R$ ' + servMoeda(total));
+  toast(falhas ? 'Atenção: ' + falhas + ' pagamento(s) não foram salvos. Tente de novo.' : 'Pagamentos registrados: ' + alvo.length + ' · R$ ' + servMoeda(total));
   render();
 }
 /* Diarista: lançar um pagamento (valor e data), desfazer um lançamento */
@@ -2983,7 +3003,7 @@ function servDiaPagar(mes, pid) {
   const c = servCalc(mes, pid), nome = _capNome((c.p || {}).nome || '');
   const w = abrirModal(`<div class="mh">Lançar pagamento · ${esc(nome)}</div><div class="mbd">
     <p class="small muted">Saldo em aberto: <b>R$ ${servMoeda(c.saldo)}</b> · ${servMesNome(mes)}. O pagamento só conta como pago depois que o diarista assinar o recibo.</p>
-    <div class="row mt"><label style="flex:1">Valor (R$)<input id="diaValor" type="number" step="0.01" min="0" value="${(c.saldo > 0 ? c.saldo : 0).toFixed(2)}"></label><label style="flex:1">Data do pagamento<input id="diaData" type="date" value="${hojeISO()}"></label></div>
+    <div class="row mt"><label style="flex:1">Valor (R$)<input id="diaValor" type="number" step="0.01" min="0" value="${(c.saldo > 0 ? c.saldo : 0).toFixed(2)}"></label><label style="flex:1">Data do pagamento<input id="diaData" type="date" value="${C.hojeISO()}"></label></div>
     </div><div class="mf"><button class="btn" data-act="ajFechar">Cancelar</button><button class="btn pri" data-act="servDiaSalvar" data-pid="${esc(pid)}" data-mes="${mes}">Salvar e enviar recibo</button></div>`, true);
   return w;
 }
@@ -2998,7 +3018,7 @@ async function servDiaSalvar(el) {
   if (valor > saldoAtual + 0.004) return toast('O valor passa do saldo (R$ ' + servMoeda(Math.max(0, saldoAtual)) + '). Ajuste o valor.');
   fecharModal(w);
   const nome = _capNome((S.prestadores.find(x => x.id === pid) || {}).nome || '');
-  try { const atual = S.servicos[servKey(mes, pid)] || {}; const lista = servListaDia(atual).slice(); lista.push({ id: 'p' + Date.now(), valor: r2(valor), data, status: 'pendente' }); await servSalvar(mes, pid, { pagosDia: lista }); log('servicos', 'Pagamento lançado (aguardando assinatura): ' + nome + ' · ' + mes + ' · R$ ' + servMoeda(valor)); } catch (e) { }
+  try { const atual = S.servicos[servKey(mes, pid)] || {}; const lista = servListaDia(atual).slice(); lista.push({ id: 'p' + Date.now(), valor: r2(valor), data, status: 'pendente' }); await servSalvar(mes, pid, { pagosDia: lista }); log('servicos', 'Pagamento lançado (aguardando assinatura): ' + nome + ' · ' + mes + ' · R$ ' + servMoeda(valor)); toast('Pagamento lançado. Aguarda a assinatura do recibo.'); } catch (e) { toast('Não foi possível lançar o pagamento. Tente de novo.'); }
   render();
 }
 async function servDiaDesfazer(mes, pid, entryId) {
@@ -3008,7 +3028,7 @@ async function servDiaDesfazer(mes, pid, entryId) {
   const ok = await modalMsg('Desfazer pagamento', `<p>Desfazer o pagamento de <b>R$ ${servMoeda(x.valor)}</b>${x.data ? ' de ' + x.data.split('-').reverse().join('/') : ''}?</p>`, [{ t: 'Cancelar', v: false }, { t: 'Desfazer', c: 'pri', v: true }]);
   if (!ok) return;
   const nome = _capNome((S.prestadores.find(p => p.id === pid) || {}).nome || '');
-  try { await servSalvar(mes, pid, { pagosDia: lista.filter(y => y.id !== entryId) }); log('servicos', 'Pagamento desfeito: ' + nome + ' · ' + mes + ' · R$ ' + servMoeda(x.valor)); } catch (e) { }
+  try { await servSalvar(mes, pid, { pagosDia: lista.filter(y => y.id !== entryId) }); log('servicos', 'Pagamento desfeito: ' + nome + ' · ' + mes + ' · R$ ' + servMoeda(x.valor)); toast('Pagamento desfeito.'); } catch (e) { toast('Não foi possível desfazer o pagamento. Tente de novo.'); }
   render();
 }
 /* Lotes do mês: nome, dias, % padrão e data padrão. Valem para todos os prestadores. */
@@ -3046,7 +3066,7 @@ async function servLotesSalvar(el) {
   });
   if (erros.length) return modalMsg('Não foi possível salvar', '<ul>' + erros.map(e => `<li>${esc(e)}</li>`).join('') + '</ul>');
   fecharModal(w);
-  try { await Store.set('servicos', mes + '__lotes', { mes, pid: '__lotes', lotes: todos }); log('servicos', 'Lotes de ' + mes + ' salvos'); } catch (e) { }
+  try { await Store.set('servicos', mes + '__lotes', { mes, pid: '__lotes', lotes: todos }); log('servicos', 'Lotes de ' + mes + ' salvos'); } catch (e) { toast('Não foi possível salvar os lotes. Tente de novo.'); }
   render();
 }
 
@@ -5149,7 +5169,7 @@ async function vtSalvarDoc(ym, mut, texto) {
   mut(doc);
   doc.alteracoes = (doc.alteracoes || []).concat([{ ts: agoraISO(), texto }]).slice(-300);
   doc.atualizadoEm = agoraISO();
-  try { await Store.set('vt', ym, doc); log('vt', 'VT ' + ym.slice(5) + '/' + ym.slice(0, 4) + ': ' + texto); return true; } catch (e) { return false; }
+  try { await Store.set('vt', ym, doc); log('vt', 'VT ' + ym.slice(5) + '/' + ym.slice(0, 4) + ': ' + texto); return true; } catch (e) { toast('Não foi possível salvar. Tente de novo.'); return false; }
 }
 function vtEditarDia(fid, d) {
   const ym = d.slice(0, 7), m = vtModelo(ym), l = m.linhas.find(x => x.id === fid); if (!l) return;
@@ -5273,11 +5293,11 @@ function vtPagamento(fid) {
   preencher(); sq.onchange = preencher;
   w.querySelector('[data-x=c]').onclick = () => fecharModal(w);
   w.querySelector('[data-x=r]').onclick = async () => { const k = sq.value; if (await vtSalvarDoc(ym, doc => { if (doc.pagamentos && doc.pagamentos[fid]) delete doc.pagamentos[fid][k]; }, 'Pagamento removido: ' + l.nome + ' (' + VT_PER[k] + ')')) fecharModal(w); };
-  w.querySelector('[data-x=s]').onclick = async () => {
+  w.querySelector('[data-x=s]').onclick = () => servPagarTrava('vt|' + ym + '|' + fid + '|' + sq.value, async () => {
     const k = sq.value, v = numBR(w.querySelector('#pgV').value), dt = w.querySelector('#pgD').value, fo = w.querySelector('#pgF').value;
     if (!(v >= 0)) return toast('Valor inválido.');
-    if (await vtSalvarDoc(ym, doc => { doc.pagamentos = doc.pagamentos || {}; doc.pagamentos[fid] = Object.assign({}, doc.pagamentos[fid], { [k]: { valor: Math.round(v * 100) / 100, data: dt, forma: fo } }); }, 'Pagamento: ' + l.nome + ' — ' + VT_PER[k] + ' ' + rs(v) + (dt ? ' em ' + C.dataBR(dt) : '') + ' (' + fo + ')')) { fecharModal(w); toast('Pagamento registrado.'); }
-  };
+    if (await vtSalvarDoc(ym, doc => { doc.pagamentos = doc.pagamentos || {}; doc.pagamentos[fid] = Object.assign({}, doc.pagamentos[fid], { [k]: { valor: Math.round(v * 100) / 100, data: dt, forma: fo, pagoPor: S.usuarioNome || (S.papel === 'admin' ? 'Administrador' : '') } }); }, 'Pagamento: ' + l.nome + ' — ' + VT_PER[k] + ' ' + rs(v) + (dt ? ' em ' + C.dataBR(dt) : '') + ' (' + fo + ')')) { fecharModal(w); toast('Pagamento registrado.'); }
+  });
 }
 async function vtFechar(q) {
   const ym = UI.vtMes, m = vtModelo(ym), tot = m.totais[q];
@@ -5299,7 +5319,7 @@ async function vtPagarTodos(q) {
   w.querySelector('[data-x=c]').onclick = () => fecharModal(w);
   w.querySelector('[data-x=s]').onclick = async () => {
     const dt = w.querySelector('#pgD').value, fo = w.querySelector('#pgF').value;
-    if (await vtSalvarDoc(ym, doc => { doc.pagamentos = doc.pagamentos || {}; pend.forEach(l => { doc.pagamentos[l.id] = Object.assign({}, doc.pagamentos[l.id], { [q]: { valor: l[q].valor, data: dt, forma: fo } }); }); }, VT_PER[q] + ' paga para ' + pend.length + ' funcionário(s) (' + fo + ')')) { fecharModal(w); toast('Pagamentos registrados.'); }
+    if (await vtSalvarDoc(ym, doc => { doc.pagamentos = doc.pagamentos || {}; pend.forEach(l => { doc.pagamentos[l.id] = Object.assign({}, doc.pagamentos[l.id], { [q]: { valor: l[q].valor, data: dt, forma: fo, pagoPor: S.usuarioNome || (S.papel === 'admin' ? 'Administrador' : '') } }); }); }, VT_PER[q] + ' paga para ' + pend.length + ' funcionário(s) (' + fo + ')')) { fecharModal(w); toast('Pagamentos registrados.'); }
   };
 }
 
