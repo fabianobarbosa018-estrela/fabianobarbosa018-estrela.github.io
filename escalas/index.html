@@ -2936,7 +2936,7 @@ async function servPagarDiferenca(mes, pid, loteId) {
   if (!ok) return;
   const novo = Object.assign({}, servPagosDoc(c.l));
   novo[loteId] = Object.assign({}, novo[loteId], { pago: true, valorPago: x.valor, pagoEm: hojeISO() });
-  try { await servSalvar(mes, pid, { pagos: novo }); log('servicos', 'Pago (diferença): ' + nome + ' · ' + mes + ' · ' + x.nome + ' · R$ ' + servMoeda(dif)); } catch (e) { }
+  try { await servSalvar(mes, pid, { pagos: novo }); log('servicos', 'Pago (diferença): ' + nome + ' · ' + mes + ' · ' + x.nome + ' · R$ ' + servMoeda(dif)); } catch (e) { toast('Não foi possível salvar o pagamento. Tente de novo.'); }
   render();
 }
 async function servPagar(mes, pid, loteId) {
@@ -2952,7 +2952,7 @@ async function servPagar(mes, pid, loteId) {
   novo[loteId] = desfazer
     ? Object.assign({}, novo[loteId], { pago: false, valorPago: undefined })
     : Object.assign({}, novo[loteId], { pago: true, valorPago: x.valor, pagoEm: hojeISO() });
-  try { await servSalvar(mes, pid, { pagos: novo }); log('servicos', (desfazer ? 'Pagamento desfeito: ' : 'Pago: ') + nome + ' · ' + mes + ' · ' + x.nome + ' · R$ ' + servMoeda(x.valor)); } catch (e) { }
+  try { await servSalvar(mes, pid, { pagos: novo }); log('servicos', (desfazer ? 'Pagamento desfeito: ' : 'Pago: ') + nome + ' · ' + mes + ' · ' + x.nome + ' · R$ ' + servMoeda(x.valor)); } catch (e) { toast('Não foi possível salvar o pagamento. Tente de novo.'); }
   render();
 }
 /* Marca como pago, de uma vez, todos os pendentes do grupo escolhido num lote */
