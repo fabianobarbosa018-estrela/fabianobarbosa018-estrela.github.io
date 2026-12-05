@@ -2634,7 +2634,10 @@ function servCalc(mes, pid) {
     extras: r2((l.extras || []).reduce((a, x) => a + (+x.valor || 0), 0)),
     bruto, desc: r2(dsc.reduce((a, v) => a + v, 0)), adiant: r2(adi.reduce((a, v) => a + v, 0)), descSobra: sobra,
     descItens: (l.descontos || []).map(x => ({ desc: x.desc || 'Desconto', valor: r2(+x.valor || 0), lote: lotes[ixItem(x)] ? lotes[ixItem(x)].nome : '' })),
-    ant, liquido, pagos, pago, saldo: r2(liquido - pago)
+    ant, liquido, pagos, pago, saldo: r2(liquido - pago),
+    // Pendente e pago a maior ficam separados: um não abate o outro
+    pendente: r2(Math.max(0, liquido - pago)), aMaior: r2(Math.max(0, pago - liquido)),
+    situacao: liquido <= 0.004 && pago <= 0.004 ? 'sem_valor' : pago - liquido > 0.004 ? 'pago_a_maior' : liquido - pago > 0.004 ? 'pendente' : 'pago'
   };
   _servMemo[mk] = r;
   return r;
@@ -2770,8 +2773,12 @@ function vServicos() {
   const usaMesTotal = !lote || lote.id === 'fim';
   const aPagar = !usaMesTotal ? r2(calcs.reduce((a, c) => a + c.pagos[idx].valor, 0)) : r2(calcs.reduce((a, c) => a + c.liquido, 0));
   const jaPago = !usaMesTotal ? r2(calcs.reduce((a, c) => a + (c.pagos[idx].pago ? (c.pagos[idx].valorPago ?? c.pagos[idx].valor) : 0), 0)) : r2(calcs.reduce((a, c) => a + c.pago, 0));
+  // Pendente e pago a maior são somados por prestador, separados: o excesso de um não esconde a falta de outro
+  const dePago = x => x.pago ? (x.valorPago ?? x.valor) : 0;
+  const pendTot = r2(usaMesTotal ? calcs.reduce((a, c) => a + c.pendente, 0) : calcs.reduce((a, c) => a + Math.max(0, c.pagos[idx].valor - dePago(c.pagos[idx])), 0));
+  const maiorTot = r2(usaMesTotal ? calcs.reduce((a, c) => a + c.aMaior, 0) : calcs.reduce((a, c) => a + Math.max(0, dePago(c.pagos[idx]) - c.pagos[idx].valor), 0));
   h += `<div class="row mb" style="gap:10px;flex-wrap:wrap">
-    ${[[lote ? 'A receber neste lote' : 'Total a receber', 'R$ ' + servMoeda(aPagar)], ['Já pago', 'R$ ' + servMoeda(jaPago)], ['Saldo pendente', 'R$ ' + servMoeda(r2(aPagar - jaPago))], ['Prestadores', String(vis.length)]].map(([t, v]) => `<div class="card svc-kpi"><div class="small muted">${t}</div><div class="svc-kpi-v">${v}</div></div>`).join('')}
+    ${[[lote ? 'A receber neste lote' : 'Total a receber', 'R$ ' + servMoeda(aPagar)], ['Já pago', 'R$ ' + servMoeda(jaPago)], ['Saldo pendente', 'R$ ' + servMoeda(pendTot)], ['Pago a maior', 'R$ ' + servMoeda(maiorTot) + (maiorTot > 0.004 ? ' <span class="small">(verificar)</span>' : ''), maiorTot > 0.004 ? 'color:#C00000' : ''], ['Prestadores', String(vis.length)]].map(([t, v, st]) => `<div class="card svc-kpi"><div class="small muted">${t}</div><div class="svc-kpi-v" style="${st || ''}">${v}</div></div>`).join('')}
   </div>`;
   const semLote = servDiasSemLote(mes, grupo);
   if (semLote.length) h += `<div class="alert w mb"><span class="ic">i</span><div>Dias sem lote de pagamento (${servGrupoNome[grupo].toLowerCase()}): ${semLote.map(d => dd2(d)).join(', ')}. Eles não entram em nenhum pagamento. Ajuste em "Lotes do mês".</div></div>`;
@@ -2818,7 +2825,7 @@ function vServicos() {
     const pagLista = c.modal === 'diaria' ? servListaDia(c.l).map(x => x.status === 'pendente' ? `<div class="small" style="margin-top:6px;padding:8px;border:1px dashed #E0B040;border-radius:8px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>Aguardando assinatura: <b>R$ ${servMoeda(x.valor)}</b>${x.data ? ' · previsto ' + x.data.split('-').reverse().join('/') : ''}</span>${svFull ? `<button class="btn sm" data-act="servDiaDesfazer" data-pid="${c.p.id}" data-lote="${esc(x.id)}">Desfazer</button>` : ''}</div>${svFull && window.reciboBotoes ? `<div style="margin-top:6px">${window.reciboBotoes(mes, c.p.id, 'lanc:' + x.id, c.l)}</div>` : ''}</div>` : `<div class="small" style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px"><span>Pago em ${x.data ? x.data.split('-').reverse().join('/') : '(sem data)'}: <b>R$ ${servMoeda(x.valor)}</b></span>${svFull ? `<button class="btn sm" data-act="servDiaDesfazer" data-pid="${c.p.id}" data-lote="${esc(x.id)}">Desfazer</button>` : ''}</div>${svFull && window.reciboBotoesPago ? `<div style="margin-top:4px">${window.reciboBotoesPago(mes, c.p.id, 'lanc:' + x.id, c.l)}</div>` : ''}`).join('') + (svFull ? `<div class="small" style="margin-top:6px"><button class="btn sm pri" data-act="servDiaPagar" data-pid="${c.p.id}">+ Lançar pagamento</button></div>` : '') : (c.pagos || []).map(x => (x && x.pago) ? `<div class="small" style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px"><span>Pago em ${x.pagoEm ? x.pagoEm.split('-').reverse().join('/') : '(sem data)'}: <b>R$ ${servMoeda(x.valorPago != null ? x.valorPago : x.valor)}</b></span>${svFull ? `<button class="btn sm" data-act="servPagar" data-pid="${c.p.id}" data-lote="${esc(x.id)}">Desfazer</button>` : ''}</div>` : '').join('');
     const abre = c.modal === 'diaria' && svDia ? ` data-act="servAbrirDia" data-pid="${c.p.id}" style="cursor:pointer" title="Abrir para lançar os dias"` : '';
     return `<div class="svc-card ${vSaldo > 0.004 ? 'aberto' : 'quitado'}"${abre}><div class="svc-card-h"><div><b>${esc(nm)}</b><div class="small muted">${esc(c.p.funcao || '—')} · ${esc(SERV_MOD[c.modal] || '')}${c.inicioDia ? ` · <b>começou dia ${c.inicioDia}: ${c.diasServ} de 30 dias (R$ ${servMoeda(c.valorBase)})</b>` : ''}</div></div><span class="svc-badge">${estado}</span></div>
-      <div class="svc-grid"><div><span>Já pago${mostraMes ? ' no mês' : ''}</span><b>R$ ${servMoeda(vPago)}</b></div><div><span>Saldo</span><b class="${vSaldo > 0.004 ? 'neg' : ''}">R$ ${servMoeda(vSaldo)}</b></div></div>
+      <div class="svc-grid"><div><span>Já pago${mostraMes ? ' no mês' : ''}</span><b>R$ ${servMoeda(vPago)}</b></div>${(mostraMes ? c.aMaior : Math.max(0, -q.saldo)) > 0.004 ? `<div><span>Pago a maior</span><b style="color:#C00000">R$ ${servMoeda(mostraMes ? c.aMaior : Math.max(0, -q.saldo))}</b></div>` : `<div><span>Saldo</span><b class="${vSaldo > 0.004 ? 'neg' : ''}">R$ ${servMoeda(mostraMes ? c.pendente : Math.max(0, q.saldo))}</b></div>`}</div>
       ${(c.descItens || []).length && c.modal !== 'diaria' ? `<div class="small" style="margin:6px 0;color:#C00000"><b>Descontos</b> · abatidos ${lote ? 'deste lote' : 'no mês'}: R$ ${servMoeda(lote ? c.dsc[idx] : c.desc)}${c.descItens.map(d => `<div>• ${esc(d.desc)}: R$ ${servMoeda(d.valor)} <span class="muted">(${esc(d.lote)})</span></div>`).join('')}${c.descSobra > 0 ? `<div class="muted">Não coube no saldo: R$ ${servMoeda(c.descSobra)}</div>` : ''}</div>` : ''}
       ${pix}${pagLista}<div class="svc-acoes">${svFull ? `<button class="btn sm" data-act="servAjustes" data-pid="${c.p.id}">Editar</button>` : ''}${acao}${svFull && c.modal === 'diaria' && window.reciboBotoesDiaria && !servListaDia(c.l).some(x => x.status === 'pendente') ? window.reciboBotoesDiaria(mes, c.p.id, c.l, q.saldo) : ''}${svFull && lote && c.modal !== 'diaria' && q.valor > 0 && window.reciboBotoes ? window.reciboBotoes(mes, c.p.id, q.id, c.l) : ''}</div></div>`;
   }).join('')}</div>`;
@@ -2954,18 +2961,37 @@ async function servPagar(mes, pid, loteId) {
   if (loteId === 'mesd') return servDiaPagar(mes, pid);
   return servPagarTrava('pag|' + mes + '|' + pid + '|' + loteId, () => servPagarExec(mes, pid, loteId));
 }
+/* Valor que a baixa grava para um lote. No último lote (fim do mês) quita o saldo real restante,
+   inclusive diferenças de lotes anteriores que ainda não foram pagas. */
+function servValorBaixa(c, x) {
+  const ultimo = c.lotes.length && c.lotes[c.lotes.length - 1].id === x.id;
+  if (c.modal === 'diaria' || !ultimo) return x.valor;
+  return r2(Math.max(0, c.saldo + (x.pago ? (x.valorPago != null ? x.valorPago : x.valor) : 0)));
+}
+/* Aviso antes de confirmar um pagamento que deixa o prestador com valor pago a maior */
+async function servAvisoAcima(c, valorNovo, x) {
+  const outros = c.pago - (x.pago ? (x.valorPago != null ? x.valorPago : x.valor) : 0);
+  const acima = r2(outros + valorNovo - c.liquido);
+  if (acima <= 0.004) return true;
+  return modalMsg('Pagamento acima do saldo devido',
+    `<div class="alert e"><span class="ic">!</span><div>Este pagamento passa do saldo devido em <b>R$ ${servMoeda(acima)}</b>. O saldo devido deste prestador no mês é <b>R$ ${servMoeda(c.liquido)}</b>.</div></div><p class="small muted">Confira o valor antes de confirmar. Se confirmar, o prestador fica com valor pago a maior.</p>`,
+    [{ t: 'Cancelar', v: false }, { t: 'Confirmar mesmo assim', c: 'danger', v: true }]);
+}
 async function servPagarExec(mes, pid, loteId) {
   const c = servCalc(mes, pid), x = c.pagos.find(y => y.id === loteId);
   if (!x) return;
   const desfazer = x.pago, nome = _capNome((c.p || {}).nome || '');
+  const valorBaixa = desfazer ? (x.valorPago != null ? x.valorPago : x.valor) : servValorBaixa(c, x);
+  const extra = !desfazer && valorBaixa > x.valor + 0.004 ? `<p class="small">Inclui <b>R$ ${servMoeda(r2(valorBaixa - x.valor))}</b> de diferença de lotes anteriores, para quitar o saldo real.</p>` : '';
   const ok = await modalMsg(desfazer ? 'Desfazer pagamento' : 'Confirmar pagamento',
-    `<p>${desfazer ? 'Desfazer o pagamento de' : 'Marcar como pago'} <b>R$ ${servMoeda(desfazer && x.valorPago != null ? x.valorPago : x.valor)}</b> para <b>${esc(nome)}</b>?</p><p class="small muted">${esc(nomeCurto(x.nome))} (dias ${x.de} a ${x.ate}) · ${servMesNome(mes)}</p>`,
+    `<p>${desfazer ? 'Desfazer o pagamento de' : 'Marcar como pago'} <b>R$ ${servMoeda(valorBaixa)}</b> para <b>${esc(nome)}</b>?</p>${extra}<p class="small muted">${esc(nomeCurto(x.nome))} (dias ${x.de} a ${x.ate}) · ${servMesNome(mes)}</p>`,
     [{ t: 'Cancelar', v: false }, { t: desfazer ? 'Desfazer' : 'Confirmar pagamento', c: 'pri', v: true }]);
   if (!ok) return;
+  if (!desfazer && !(await servAvisoAcima(c, valorBaixa, x))) return;
   const novo = Object.assign({}, servPagosDoc(c.l));
   novo[loteId] = desfazer
     ? Object.assign({}, novo[loteId], { pago: false, valorPago: undefined })
-    : Object.assign({}, novo[loteId], { pago: true, valorPago: x.valor, pagoEm: C.hojeISO(), pagoPor: S.usuarioNome || (S.papel === 'admin' ? 'Administrador' : '') });
+    : Object.assign({}, novo[loteId], { pago: true, valorPago: valorBaixa, pagoEm: C.hojeISO(), pagoPor: S.usuarioNome || (S.papel === 'admin' ? 'Administrador' : '') });
   try { await servSalvar(mes, pid, { pagos: novo }); log('servicos', (desfazer ? 'Pagamento desfeito: ' : 'Pago: ') + nome + ' · ' + mes + ' · ' + x.nome + ' · R$ ' + servMoeda(x.valor)); toast(desfazer ? 'Pagamento desfeito.' : 'Pagamento registrado: R$ ' + servMoeda(x.valor) + ' para ' + nome + '.'); }
   catch (e) { toast('Não foi possível salvar o pagamento. Tente de novo.'); }
   render();
