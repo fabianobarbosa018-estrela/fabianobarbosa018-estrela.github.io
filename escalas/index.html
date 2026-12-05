@@ -2803,7 +2803,8 @@ function vServicos() {
   h += `<div class="svc-cards">${calcs.map(c => {
     const q = pagLinha(c), nm = _capNome(c.p.nome || ''), nDias = Object.keys(c.l.dias || {}).length;
     const pix = c.p.pix ? `<div class="svc-pix">PIX ${esc(c.p.pix)}${c.p.titular ? ' · ' + esc(c.p.titular) : ''}</div>` : '';
-    const acao = false && svFull && lote && q.valor > 0 && q.pagoOk ? `<button class="btn sm" data-act="servPagar" data-pid="${c.p.id}" data-lote="${esc(q.id)}">Desfazer pagamento</button>` : '';
+    // Botão "Já pago": marca este lote como pago (ou desfaz, se já estiver pago)
+    const acao = svFull && lote && c.modal !== 'diaria' && q.valor > 0 ? `<button class="btn sm" data-act="servPagar" data-pid="${c.p.id}" data-lote="${esc(q.id)}">${q.pagoOk ? 'Desfazer pagamento' : 'Já pago'}</button>` : '';
     // No lote Fim do mês, o cartão mostra o que já foi pago no mês inteiro e o saldo do mês
     const mostraMes = !!(lote && lote.id === 'fim' && c.modal !== 'diaria');
     const vPago = mostraMes ? c.pago : q.pago, vSaldo = mostraMes ? c.saldo : q.saldo;
