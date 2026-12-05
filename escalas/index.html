@@ -2167,6 +2167,9 @@ const Store = {
   async set(col, id, data) {
     if (S.somenteLeitura) { toast(S.modo === 'nuvem' ? 'Sem conexão: não é possível alterar agora.' : 'Você tem acesso somente leitura.'); throw new Error('ro'); }
     if (!podeGravar(col)) { toast('Você não tem permissão para esta alteração.'); throw new Error('perm'); }
+    if (['servicos', 'vt', 'escalas'].includes(col) && (S.competencias || []).some(c => c.id === String(id).slice(0, 7) && c.status === 'encerrado')) {
+      toast('Mês de ' + String(id).slice(0, 7) + ' encerrado. Só o administrador pode reabrir.'); throw new Error('encerrado');
+    }
     const limpo = JSON.parse(JSON.stringify(data));
     delete limpo.id;
     if (S.modo === 'db') {
