@@ -21,6 +21,48 @@
   }
   function pagoEm(a) { return a.situacao === 'pago'; }
 
+  /* Agrupa os lançamentos por pessoa (nome igual = mesma pessoa), com total e pendente */
+  function resumoPessoas(lista) {
+    var m = {};
+    lista.forEach(function (a) {
+      var k = String(a.nome || '').trim().toLowerCase();
+      (m[k] = m[k] || { nome: String(a.nome || '').trim(), linhas: [] }).linhas.push(a);
+    });
+    return Object.keys(m).map(function (k) {
+      var p = m[k];
+      p.linhas.sort(function (x, y) { return (x.dataTrab || '').localeCompare(y.dataTrab || ''); });
+      p.total = p.linhas.reduce(function (s, a) { return s + (+a.valor || 0); }, 0);
+      p.pend = p.linhas.reduce(function (s, a) { return s + (pagoEm(a) ? 0 : (+a.valor || 0)); }, 0);
+      return p;
+    }).sort(function (x, y) { return x.nome.localeCompare(y.nome, 'pt-BR'); });
+  }
+
+  /* Texto para colar no WhatsApp: uma seção por pessoa, com os dias e o total */
+  function textoWhatsApp(ym) {
+    var lista = doMes(ym), pessoas = resumoPessoas(lista);
+    var linhas = ['*Diárias avulsas · ' + nomeMesAv(ym) + '*', ''];
+    pessoas.forEach(function (p) {
+      linhas.push('*' + p.nome + '* — ' + p.linhas.length + ' dia(s) — ' + brlAv(p.total));
+      p.linhas.forEach(function (a) { linhas.push('   ' + dBR(a.dataTrab) + ' · ' + (a.servico || 'diária') + ' · ' + brlAv(a.valor) + (pagoEm(a) ? ' (pago ' + dBR(a.dataPag) + ')' : ' (pendente)')); });
+      linhas.push('');
+    });
+    var tot = lista.reduce(function (s, a) { return s + (+a.valor || 0); }, 0), pago = lista.reduce(function (s, a) { return s + (pagoEm(a) ? (+a.valor || 0) : 0); }, 0);
+    linhas.push('*Total:* ' + brlAv(tot) + ' (pago ' + brlAv(pago) + ' · pendente ' + brlAv(tot - pago) + ')');
+    return linhas.join('\n');
+  }
+
+  function copiarWhatsApp() {
+    var txt = textoWhatsApp(UI.servMes);
+    var fallback = function () {
+      var w = abrirModal('<div class="mh">Texto para WhatsApp</div><div class="mbd"><p class="small muted">Selecione tudo e copie.</p><textarea id="avTxt" style="width:100%;min-height:220px;font-size:13px">' + esc(txt) + '</textarea></div><div class="mf"><button class="btn pri" data-av="cancelar">Fechar</button></div>');
+      w.querySelector('[data-av="cancelar"]').onclick = function () { fecharModal(w); };
+      var ta = w.querySelector('#avTxt'); ta.focus(); ta.select();
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(function () { toast('Texto copiado. Cole no WhatsApp.'); }, fallback);
+    } else fallback();
+  }
+
   /* Bloco exibido dentro da aba Diaristas */
   function bloco() {
     var ym = UI.servMes, lista = ordena(av().hist ? todas() : doMes(ym)), fechado = mesFechado(ym), adm = ehAdmin();
@@ -48,6 +90,14 @@
       });
       h += '</tbody></table></div>';
       h += '<div class="row small" style="gap:14px;margin-top:8px;flex-wrap:wrap"><span>Pago: <b>' + brlAv(pago) + '</b></span><span>Pendente: <b>' + brlAv(pend) + '</b></span></div>';
+      h += '<div style="margin-top:12px"><b class="small">Total por pessoa</b>';
+      resumoPessoas(lista).forEach(function (p) {
+        h += '<div class="small" style="border-top:1px solid #e5e7eb;padding:6px 0"><b>' + esc(p.nome) + '</b> · ' + p.linhas.length + ' dia(s) · <b>' + brlAv(p.total) + '</b>' +
+          (p.pend > 0 ? ' <span style="color:#8a6414">(pendente ' + brlAv(p.pend) + ')</span>' : '') +
+          '<div class="muted">' + p.linhas.map(function (a) { return dBR(a.dataTrab) + ' ' + brlAv(a.valor) + (pagoEm(a) ? '' : ' pend.'); }).join(' · ') + '</div></div>';
+      });
+      h += '</div>';
+      h += '<div class="row" style="margin-top:10px"><button class="btn sm" data-act="avulCopiar">Copiar para WhatsApp</button></div>';
     }
     return h + '</div>';
   }
@@ -224,6 +274,7 @@
     if (a === 'avulDesfazer') return desfazer(id);
     if (a === 'avulRecibo') return recibo(id);
     if (a === 'avulExcluir') return excluir(id);
+    if (a === 'avulCopiar') return copiarWhatsApp();
   };
 
   /* Insere o bloco na aba Diaristas (sem criar menu novo) */
