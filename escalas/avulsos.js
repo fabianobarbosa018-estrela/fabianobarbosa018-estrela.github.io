@@ -23,6 +23,24 @@
   function normAv(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
   /* Identificador da pessoa: pessoaId (quando existe) ou o nome normalizado (lançamentos antigos) */
   function chavePessoa(a) { return a.pessoaId || normAv(a.nome); }
+  /* Diaristas cadastrados (prestadores da modalidade diária), avulsos já usados e opção de nova pessoa */
+  function cadastrados() {
+    return (S.prestadores || []).filter(function (p) { return (p && (p.modalidade || 'diaria')) === 'diaria' && p.nome; })
+      .sort(function (x, y) { return String(x.nome).localeCompare(String(y.nome), 'pt-BR'); });
+  }
+  function opcoesPessoa() {
+    var h = '<option value="">— Nova pessoa —</option>';
+    var cad = cadastrados(), nomesCad = {};
+    if (cad.length) {
+      h += '<optgroup label="Diaristas cadastrados">' + cad.map(function (p) { nomesCad[normAv(p.nome)] = true; return '<option value="pr:' + esc(p.id) + '">' + esc(p.nome) + '</option>'; }).join('') + '</optgroup>';
+    }
+    var avs = nomesUsados().filter(function (n) { return !nomesCad[normAv(n)]; });
+    if (avs.length) {
+      h += '<optgroup label="Avulsos já usados">' + avs.map(function (n) { return '<option value="av:' + esc(n) + '">' + esc(n) + '</option>'; }).join('') + '</optgroup>';
+    }
+    return h;
+  }
+
   function nomesUsados() {
     var m = {};
     todas().forEach(function (a) { var k = normAv(a.nome); if (k && !m[k]) m[k] = String(a.nome).trim(); });
@@ -126,6 +144,7 @@
     a = a || {};
     var pago = a.situacao === 'pago';
     var html = '<div class="mh">' + (a.id ? 'Editar diária avulsa' : '+ Diária avulsa') + '</div><div class="mbd">' +
+      (a.id ? '' : '<label class="small" style="display:block;margin-bottom:8px">Pessoa<select id="avPessoaSel" style="width:100%;margin-top:3px">' + opcoesPessoa() + '</select></label>') +
       campo('avNome', 'Nome da pessoa', 'text', a.nome || '', 'maxlength="80" list="avNomes" autocomplete="off"') +
       '<datalist id="avNomes">' + nomesUsados().map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist>' +
       '<div id="avPessoa" class="small muted" style="margin:-4px 0 8px;min-height:16px"></div>' +
@@ -183,9 +202,29 @@
       if (!pixEl.value && pix) pixEl.value = pix;
     }
     nomeEl.addEventListener('change', mostraPessoa); nomeEl.addEventListener('blur', mostraPessoa);
+    var sel = w.querySelector('#avPessoaSel'), escolhido = '';
+    if (sel) sel.onchange = function () {
+      var v = sel.value; escolhido = '';
+      if (!v) { nomeEl.value = ''; dica.textContent = ''; return; }
+      if (v.indexOf('pr:') === 0) {
+        var p = (S.prestadores || []).find(function (x) { return 'pr:' + x.id === v; });
+        if (!p) return;
+        escolhido = v; nomeEl.value = p.nome || '';
+        pixEl.value = p.pix || '';
+        var setor = typeof nomeSetor === 'function' && p.setorId ? nomeSetor(p.setorId) : '';
+        var valorHab = p.valor != null ? p.valor : '';
+        if (valorHab !== '' && !w.querySelector('#avValor').value) w.querySelector('#avValor').value = valorHab;
+        dica.textContent = 'Diarista cadastrado' + (setor ? ' · ' + setor : '') + (p.titular ? ' · titular: ' + p.titular : '') + (valorHab !== '' ? ' · valor habitual R$ ' + servMoeda(valorHab) : '');
+        w.querySelector('#avTitular') && (w.querySelector('#avTitular').value = p.titular || '');
+      } else {
+        nomeEl.value = v.slice(3); mostraPessoa();
+      }
+    };
+    /* o identificador escolhido vale só se o nome não foi alterado depois */
+    nomeEl.addEventListener('input', function () { escolhido = ''; });
     w.querySelector('[data-av="cancelar"]').onclick = function () { fecharModal(w); };
     w.querySelector('[data-av="salvar"]').onclick = async function () {
-      if (salvando) return;
+      if (salvando) { toast('Aguarde: a gravação anterior ainda está em andamento.'); return; }
       var d = lerForm(w), erro = validar(d);
       if (erro) { w.querySelector('#avErro').textContent = erro; return; }
       var atual = a && a.id ? a : null;
@@ -195,7 +234,9 @@
       if (!dias.length) { w.querySelector('#avErro').textContent = 'Informe ao menos uma data trabalhada.'; return; }
       /* Identificador da pessoa: mesmo nome já existente pede confirmação, para não misturar homônimos */
       var pid = atual ? chavePessoa(atual) : null;
-      if (!atual) {
+      if (!atual && escolhido && normAv(d.nome) === normAv((S.prestadores || []).find(function (x) { return 'pr:' + x.id === escolhido; }) ? (S.prestadores || []).find(function (x) { return 'pr:' + x.id === escolhido; }).nome : '')) {
+        pid = escolhido;
+      } else if (!atual) {
         var chaves = [];
         todas().forEach(function (x) { if (normAv(x.nome) === normAv(d.nome) && chaves.indexOf(chavePessoa(x)) < 0) chaves.push(chavePessoa(x)); });
         if (chaves.length) {
@@ -248,7 +289,7 @@
       '<div class="mf"><button class="btn" data-av="cancelar">Cancelar</button><button class="btn pri" data-av="ok">Confirmar pagamento</button></div>');
     w.querySelector('[data-av="cancelar"]').onclick = function () { fecharModal(w); };
     w.querySelector('[data-av="ok"]').onclick = async function () {
-      if (salvando) return;
+      if (salvando) { toast('Aguarde: a gravação anterior ainda está em andamento.'); return; }
       var dataPag = w.querySelector('#avBaixaData').value;
       if (!dataPag) { w.querySelector('#avErro').textContent = 'Informe a data do pagamento.'; return; }
       salvando = true;
@@ -284,7 +325,7 @@
       '<div class="mf"><button class="btn" data-av="cancelar">Cancelar</button><button class="btn pri" data-av="ok">Confirmar pagamento</button></div>');
     w.querySelector('[data-av="cancelar"]').onclick = function () { fecharModal(w); };
     w.querySelector('[data-av="ok"]').onclick = async function () {
-      if (salvando) return;
+      if (salvando) { toast('Aguarde: a gravação anterior ainda está em andamento.'); return; }
       var dataPag = w.querySelector('#avPagData').value;
       if (!dataPag) { w.querySelector('#avErro').textContent = 'Informe a data do pagamento.'; return; }
       salvando = true; var feitos = 0;

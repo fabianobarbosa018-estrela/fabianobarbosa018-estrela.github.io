@@ -58,7 +58,13 @@ def rodar(modo):
         pend_id = ponte.sql("select id from esc_docs where colecao='avulsos' and dados->>'nome'='João Pendente'")[0][0]
         check(abs(total('2026-11') - base_av - 150) < 0.01, modo + ': pendente não entra no relatório')
         P.locator('[data-act="avulBaixa"][data-id="%s"]' % pend_id).click(); P.wait_for_selector('#avBaixaData')
-        P.fill('#avBaixaData', '2026-12-05'); P.locator('[data-av="ok"]').click(); P.wait_for_timeout(1000)
+        P.fill('#avBaixaData', '2026-12-05'); P.locator('[data-av="ok"]').click()
+        for _ in range(60):  # espera a gravação no servidor terminar (não só a tela)
+            if ponte.sql("select dados->>'situacao' from esc_docs where colecao='avulsos' and id='%s'" % pend_id)[0][0] == 'pago': break
+            P.wait_for_timeout(250)
+        for _ in range(40):
+            if abs(total('2026-11') - base_av - 230) < 0.01: break
+            P.wait_for_timeout(250)
         check(abs(total('2026-11') - base_av - 230) < 0.01, modo + ': dar baixa põe o valor no relatório (+80)')
         P.locator('[data-act="avulDesfazer"][data-id="%s"]' % pend_id).click(); P.wait_for_selector('.mbg .mf button.danger')
         P.locator('#modals .mbg').last.locator('.mf button.danger').click(); P.wait_for_timeout(1000)
@@ -66,8 +72,15 @@ def rodar(modo):
 
         # 3) editar valor do pago: relatório reflete uma vez
         P.locator('[data-act="avulEditar"][data-id="%s"]' % av_id).click(); P.wait_for_selector('#avValor')
-        P.fill('#avValor', '170'); P.locator('[data-av="salvar"]').click(); P.wait_for_timeout(1000)
-        check(abs(total('2026-11') - base_av - 170) < 0.01, modo + ': editar valor atualiza o relatório sem duplicar (+170)')
+        P.fill('#avValor', '170'); P.locator('[data-av="salvar"]').click()
+        for _ in range(40):
+            if abs(total('2026-11') - base_av - 170) < 0.01: break
+            P.wait_for_timeout(250)
+        _ok = abs(total('2026-11') - base_av - 170) < 0.01
+        if not _ok:
+            print('DEBUG total=%s base=%s banco=%s' % (total('2026-11'), base_av, ponte.sql("select id, dados->>'valor', dados->>'situacao', dados->>'dataPag', dados->>'comp', apagado from esc_docs where colecao='avulsos' order by id")), flush=True)
+            print('DEBUG erros=%s' % (erros,), flush=True)
+        check(_ok, modo + ': editar valor atualiza o relatório sem duplicar (+170)')
 
         # 4) recibo do pago gera PDF sem erro
         P.locator('[data-act="avulRecibo"][data-id="%s"]' % av_id).click(); P.wait_for_timeout(1500)
