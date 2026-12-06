@@ -9,6 +9,17 @@ BASE = "http://127.0.0.1:8765/index.html"
 falhas, erros = [], []
 
 
+def abrir(P, sel):
+    """Abre as pessoas (lista recolhida) e espera o botão ficar visível; a tela pode ser redesenhada logo após a gravação."""
+    loc = P.locator(sel).first
+    for _ in range(30):
+        P.evaluate("() => document.querySelectorAll('#avLista details').forEach(d => d.open = true)")
+        if loc.count() and loc.is_visible():
+            break
+        P.wait_for_timeout(200)
+    return loc
+
+
 def check(cond, msg):
     print(('ok: ' if cond else 'FALHA: ') + msg, flush=True)
     if not cond:
@@ -32,7 +43,7 @@ def rodar(modo):
             return P.evaluate("(ym) => relTeste.dados(ym, {}).porCat['diariaAvulsa']", ym)
         base_av = total('2026-11')
 
-        P.locator('[data-act="avulNovo"]').click(); P.wait_for_selector('#avNome')
+        P.locator('[data-act="avulNovo"]').first.click(); P.wait_for_selector('#avNome')
         P.fill('#avNome', 'Aquily'); P.fill('#avServico', 'Bar'); P.fill('#avValor', '100')
         P.fill('#avDataTrab', '2026-11-03'); P.locator('[data-av="addData"]').click()
         P.fill('#avDataTrab', '2026-11-05'); P.locator('[data-av="addData"]').click()
@@ -49,12 +60,23 @@ def rodar(modo):
         check(abs(total('2026-11') - base_av - 200) < 0.01, modo + ': relatório soma 2 diárias (+200)')
         # totais por pessoa na lista (Aquily: 2 dias = R$ 200) e botão de WhatsApp
         resumo = P.locator('#avulsasBloco').inner_text()
-        check('Pessoas (toque' in resumo and 'Aquily' in resumo and 'R$ 200,00' in resumo, modo + ': lista mostra pessoa com total (Aquily, R$ 200,00)')
+        check('Diaristas' in resumo and 'Aquily' in resumo and 'R$ 200,00' in resumo, modo + ': lista mostra pessoa com total (Aquily, R$ 200,00)')
         check(P.locator('[data-act="avulCopiar"]').count() == 1, modo + ': botão "Copiar para WhatsApp" presente')
+        # busca por nome e filtros de situação (na própria tela)
+        P.fill('#avBusca', 'zzzz'); P.wait_for_timeout(200)
+        check(not P.locator('#avLista details.av-p').first.is_visible(), modo + ': busca sem resultado esconde a pessoa')
+        P.fill('#avBusca', 'aquil'); P.wait_for_timeout(200)
+        check(P.locator('#avLista details.av-p').first.is_visible(), modo + ': busca por parte do nome mostra a pessoa (sem acento/maiúscula)')
+        P.fill('#avBusca', ''); P.wait_for_timeout(200)
+        P.locator('[data-act="avulFiltro"][data-id="pend"]').first.click(); P.wait_for_timeout(700)
+        check(P.locator('#avLista details.av-p').count() == 0, modo + ': filtro Pendentes esconde quem está totalmente pago')
+        P.locator('[data-act="avulFiltro"][data-id="pago"]').first.click(); P.wait_for_timeout(700)
+        check(P.locator('#avLista details.av-p').count() == 1, modo + ': filtro Pagos mostra Aquily (2 dias pagos)')
+        P.locator('[data-act="avulFiltro"][data-id="todos"]').first.click(); P.wait_for_timeout(700)
         # excluir um dos lançamentos por engano: sai do relatório (-100) e some do banco
         id_excl = ponte.sql("select id from esc_docs where colecao='avulsos' and not apagado and dados->>'nome'='Aquily' and dados->>'dataTrab'='2026-11-05'")[0][0]
         P.wait_for_timeout(400)
-        P.locator('[data-act="avulExcluir"][data-id="%s"]' % id_excl).click(); P.wait_for_selector('#modals .mbg .mf button.danger')
+        abrir(P, '[data-act="avulExcluir"][data-id="%s"]' % id_excl).click(); P.wait_for_selector('#modals .mbg .mf button.danger')
         P.locator('#modals .mbg').last.locator('.mf button.danger').click(); P.wait_for_timeout(1200)
         apagados = ponte.sql("select apagado from esc_docs where id=%s", None) if False else ponte.sql("select apagado from esc_docs where colecao='avulsos' and id='%s'" % id_excl)
         check(apagados and apagados[0][0] is True, modo + ': excluir marca o lançamento como apagado no servidor')

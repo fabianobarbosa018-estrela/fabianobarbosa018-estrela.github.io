@@ -92,47 +92,94 @@
     } else fallback();
   }
 
-  /* Bloco exibido dentro da aba Diaristas */
+  /* Bloco exibido dentro da aba Diaristas: resumo, busca, filtros e lista agrupada por pessoa */
+  var CORES = { teal: '#0f4c5c', ouro: '#8a6414', pendFundo: '#fdf3dc', parcFundo: '#e7f1f4', pagoFundo: '#e3f3ec', borda: '#e5e7eb', suave: '#f6f8f9' };
+  function setorDe(key) {
+    if (String(key).indexOf('pr:') !== 0) return 'Sem cadastro';
+    var p = (S.prestadores || []).find(function (x) { return 'pr:' + x.id === key; });
+    if (!p) return 'Cadastrado';
+    return (typeof nomeSetor === 'function' && p.setorId && nomeSetor(p.setorId)) || (p.funcao || 'Diarista cadastrado');
+  }
+  function situacaoPessoa(p) {
+    var pagas = p.linhas.filter(pagoEm).length;
+    if (pagas === 0) return 'pend';
+    if (pagas === p.linhas.length) return 'pago';
+    return 'parc';
+  }
+  var ROTULO_SIT = { pend: ['Pendente', CORES.pendFundo, CORES.ouro], parc: ['Parcial', CORES.parcFundo, CORES.teal], pago: ['Pago', CORES.pagoFundo, CORES.teal] };
+  function badge(sit) { var r = ROTULO_SIT[sit]; return '<span style="background:' + r[1] + ';color:' + r[2] + ';border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;white-space:nowrap">' + r[0] + '</span>'; }
+  function tile(rotulo, valor, cor) {
+    return '<div style="background:' + CORES.suave + ';border:1px solid ' + CORES.borda + ';border-radius:10px;padding:9px 10px;min-width:0"><div class="small muted" style="font-size:12px">' + rotulo + '</div><div style="font-weight:700;font-size:16px;color:' + (cor || '#1f2937') + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + valor + '</div></div>';
+  }
   function bloco() {
-    var ym = UI.servMes, lista = ordena(av().hist ? todas() : doMes(ym)), fechado = mesFechado(ym), adm = ehAdmin();
-    var pago = 0, pend = 0;
-    lista.forEach(function (a) { if (pagoEm(a)) pago += +a.valor || 0; else pend += +a.valor || 0; });
-    var h = '<div class="card mb" id="avulsasBloco">';
-    h += '<div class="row" style="gap:8px;flex-wrap:wrap"><div style="flex:1;min-width:0"><b>Diárias avulsas</b> <span class="small muted">· pessoas sem cadastro · ' + (av().hist ? 'histórico completo' : nomeMesAv(ym)) + '</span></div>';
-    h += '<button class="btn sm" data-act="avulHist">' + (av().hist ? 'Só este mês' : 'Ver histórico') + '</button>';
-    if (adm && !fechado && !av().hist) h += '<button class="btn sm pri" data-act="avulNovo">+ Diária avulsa</button>';
+    var ym = UI.servMes, hist = av().hist, filtro = av().filtro || 'todos';
+    var lista = ordena(hist ? todas() : doMes(ym)), fechado = mesFechado(ym), adm = ehAdmin();
+    var pessoas = resumoPessoas(lista).map(function (p) { p.sit = situacaoPessoa(p); p.setor = setorDe(p.key); p.pagoV = p.total - p.pend; p.busca = normAv(p.nome); return p; });
+    var totalL = lista.reduce(function (s, a) { return s + (+a.valor || 0); }, 0), totalP = lista.reduce(function (s, a) { return s + (pagoEm(a) ? (+a.valor || 0) : 0); }, 0);
+    var abertos = av().abertos || {};
+    var visiveis = pessoas.filter(function (p) { return filtro === 'todos' || p.sit === filtro; });
+    var h = '<section class="card mb" id="avulsasBloco" style="padding:14px">';
+    /* cabeçalho */
+    h += '<div style="display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap">';
+    h += '<div style="flex:1;min-width:180px"><div style="font-weight:800;font-size:17px;color:' + CORES.teal + '">Diárias avulsas</div><div class="small muted">' + (hist ? 'Histórico completo' : nomeMesAv(ym)) + ' · pessoas sem cadastro e cadastrados</div></div>';
+    h += '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">';
+    if (adm && !fechado && !hist) h += '<button class="btn pri" data-act="avulNovo" style="font-weight:700">+ Nova diária</button>';
+    h += '<details class="av-menu" style="position:relative"><summary class="btn" style="list-style:none;cursor:pointer;padding:6px 12px" aria-label="Mais opções">⋯</summary>';
+    h += '<div style="position:absolute;right:0;top:calc(100% + 4px);background:#fff;border:1px solid ' + CORES.borda + ';border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.12);padding:6px;min-width:210px;z-index:5;display:grid;gap:2px">';
+    h += '<button class="btn" data-act="avulHist" style="text-align:left">' + (hist ? 'Só este mês' : 'Consultar histórico') + '</button>';
+    h += '<button class="btn" data-act="avulCopiar" style="text-align:left">Copiar relação para WhatsApp</button>';
+    if (adm && !fechado && !hist) h += '<button class="btn" data-act="avulNovo" style="text-align:left">Lançar nova diária</button>';
+    h += '</div></details></div></div>';
+    /* resumo */
+    h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px;margin-top:12px">';
+    h += tile('Diaristas', pessoas.length) + tile('Diárias', lista.length) + tile('Total lançado', brlAv(totalL)) + tile('Pago', brlAv(totalP), CORES.teal) + tile('Pendente', brlAv(totalL - totalP), CORES.ouro);
     h += '</div>';
     if (!lista.length) {
-      h += '<p class="small muted" style="margin:8px 0 0">Nenhuma diária avulsa ' + (av().hist ? 'lançada.' : 'nesta competência.') + '</p>';
-    } else {
-      h += '<div style="overflow-x:auto;margin-top:8px"><table class="tbl" style="width:100%;font-size:13px"><thead><tr><th>Nome</th><th>Serviço</th><th>Trabalhado</th><th class="num">Valor</th><th>Situação</th><th></th></tr></thead><tbody>';
-      lista.forEach(function (a) {
-        var sit = pagoEm(a) ? '<span style="color:#0f4c5c;font-weight:700">Pago ' + dBR(a.dataPag) + '</span>' : '<span style="color:#8a6414;font-weight:700">Pendente</span>';
+      h += '<p class="small muted" style="margin:12px 0 0">Nenhuma diária avulsa ' + (hist ? 'lançada.' : 'nesta competência.') + '</p></section>';
+      return h;
+    }
+    /* busca e filtros */
+    h += '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px">';
+    h += '<input id="avBusca" type="search" placeholder="Buscar por nome" autocomplete="off" style="flex:1;min-width:160px;padding:8px 10px;border:1px solid ' + CORES.borda + ';border-radius:8px">';
+    h += '<div style="display:flex;gap:6px;flex-wrap:wrap">';
+    [['todos', 'Todos'], ['pend', 'Pendentes'], ['parc', 'Parciais'], ['pago', 'Pagos']].forEach(function (f) {
+      var on = filtro === f[0];
+      h += '<button class="btn sm' + (on ? ' pri' : '') + '" data-act="avulFiltro" data-id="' + f[0] + '">' + f[1] + '</button>';
+    });
+    h += '</div></div>';
+    /* lista por pessoa, em ordem alfabética */
+    h += '<div id="avLista" style="margin-top:10px">';
+    if (!visiveis.length) h += '<p class="small muted" style="margin:8px 0">Nenhuma pessoa neste filtro.</p>';
+    visiveis.forEach(function (p) {
+      h += '<details class="av-p" data-key="' + esc(p.key) + '" data-busca="' + esc(p.busca) + '"' + (abertos[p.key] ? ' open' : '') + ' style="border:1px solid ' + CORES.borda + ';border-radius:10px;margin-top:8px;background:#fff">';
+      h += '<summary style="list-style:none;cursor:pointer;padding:10px 12px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center">';
+      h += '<div style="min-width:0"><div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(p.nome) + '</div><div class="small muted">' + esc(p.setor) + ' · ' + p.linhas.length + ' diária(s)</div></div>';
+      h += '<div style="text-align:right"><div style="font-weight:800;color:' + CORES.teal + '">' + brlAv(p.total) + '</div>' + badge(p.sit) + '</div>';
+      h += '</summary>';
+      h += '<div style="border-top:1px solid ' + CORES.borda + ';padding:6px 12px 12px">';
+      p.linhas.forEach(function (a) {
+        var sitTxt = pagoEm(a) ? '<span style="color:' + CORES.teal + ';font-weight:700">Pago ' + dBR(a.dataPag) + '</span>' : '<span style="color:' + CORES.ouro + ';font-weight:700">Pendente</span>';
         var acoes = '';
         if (adm && !fechado) {
-          acoes += pagoEm(a) ? '<button class="btn sm" data-act="avulDesfazer" data-id="' + esc(a.id) + '">Desfazer pagamento</button>' : '<button class="btn sm pri" data-act="avulBaixa" data-id="' + esc(a.id) + '">Dar baixa</button>';
-          acoes += ' <button class="btn sm" data-act="avulEditar" data-id="' + esc(a.id) + '">Editar</button>';
-          acoes += ' <button class="btn sm danger" data-act="avulExcluir" data-id="' + esc(a.id) + '">Excluir</button>';
+          acoes += pagoEm(a) ? '<button class="btn sm" data-act="avulDesfazer" data-id="' + esc(a.id) + '">Desfazer</button>' : '<button class="btn sm pri" data-act="avulBaixa" data-id="' + esc(a.id) + '">Dar baixa</button>';
+          acoes += '<button class="btn sm" data-act="avulEditar" data-id="' + esc(a.id) + '">Editar</button>';
+          acoes += '<button class="btn sm danger" data-act="avulExcluir" data-id="' + esc(a.id) + '">Excluir</button>';
         }
-        if (pagoEm(a)) acoes += ' <button class="btn sm" data-act="avulRecibo" data-id="' + esc(a.id) + '">Recibo</button>';
-        h += '<tr><td><b>' + esc(a.nome) + '</b>' + (a.obs ? '<div class="small muted">' + esc(a.obs) + '</div>' : '') + '</td><td>' + esc(a.servico || '') + '</td><td>' + dBR(a.dataTrab) + '</td><td class="num">' + brlAv(a.valor) + '</td><td>' + sit + '</td><td style="white-space:nowrap">' + acoes + '</td></tr>';
+        if (pagoEm(a)) acoes += '<button class="btn sm" data-act="avulRecibo" data-id="' + esc(a.id) + '">Recibo</button>';
+        h += '<div style="display:grid;gap:6px;padding:8px 0;border-top:1px dashed ' + CORES.borda + '">';
+        h += '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span><b>' + dBR(a.dataTrab) + '</b> · ' + esc(a.servico || 'diária') + (a.obs ? ' <span class="small muted">· ' + esc(a.obs) + '</span>' : '') + '</span><span style="white-space:nowrap"><b>' + brlAv(a.valor) + '</b> · ' + sitTxt + '</span></div>';
+        if (acoes) h += '<div style="display:flex;gap:6px;flex-wrap:wrap">' + acoes + '</div>';
+        h += '</div>';
       });
-      h += '</tbody></table></div>';
-      h += '<div class="row small" style="gap:14px;margin-top:8px;flex-wrap:wrap"><span>Pago: <b>' + brlAv(pago) + '</b></span><span>Pendente: <b>' + brlAv(pend) + '</b></span></div>';
-      h += '<div style="margin-top:12px"><b class="small">Pessoas (toque no nome para ver os dias)</b>';
-      resumoPessoas(lista).forEach(function (p) {
-        h += '<details style="border-top:1px solid #e5e7eb;padding:6px 0"><summary class="small" style="cursor:pointer"><b>' + esc(p.nome) + '</b> · ' + p.linhas.length + ' dia(s) · <b>' + brlAv(p.total) + '</b>' +
-          (p.pend > 0 ? ' <span style="color:#8a6414">· pendente ' + brlAv(p.pend) + '</span>' : ' <span style="color:#0f4c5c">· pago</span>') + (p.pix ? ' · Pix ' + esc(p.pix) : '') + '</summary>';
-        p.linhas.forEach(function (a) {
-          h += '<div class="small" style="padding:3px 0 3px 12px">' + dBR(a.dataTrab) + ' · ' + brlAv(a.valor) + ' · ' + (pagoEm(a) ? 'pago ' + dBR(a.dataPag) : '<span style="color:#8a6414">pendente</span>') + '</div>';
-        });
-        if (adm && !fechado && p.pend > 0) h += '<div style="padding:6px 0 0 12px"><button class="btn sm pri" data-act="avulPagarPessoa" data-id="' + esc(p.key) + '">Pagar pendentes (' + brlAv(p.pend) + ')</button></div>';
-        h += '</details>';
-      });
-      h += '</div>';
-      h += '<div class="row" style="margin-top:10px"><button class="btn sm" data-act="avulCopiar">Copiar para WhatsApp</button></div>';
-    }
-    return h + '</div>';
+      h += '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;border-top:1px solid ' + CORES.borda + ';padding-top:8px;margin-top:4px">';
+      h += '<div class="small"><span>Pago: <b>' + brlAv(p.pagoV) + '</b></span> · <span style="color:' + CORES.ouro + '">Saldo pendente: <b>' + brlAv(p.pend) + '</b></span>' + (p.pix ? '<div class="small muted">Pix: ' + esc(p.pix) + '</div>' : '') + '</div>';
+      h += '<div style="display:flex;gap:6px;flex-wrap:wrap">';
+      if (adm && !fechado && p.pend > 0) h += '<button class="btn sm pri" data-act="avulPagarPessoa" data-id="' + esc(p.key) + '">Registrar pagamento</button>';
+      if (adm && !fechado && !hist) h += '<button class="btn sm" data-act="avulNovo">+ Diária</button>';
+      h += '</div></div></div></details>';
+    });
+    h += '</div></section>';
+    return h;
   }
 
   function campo(id, rotulo, tipo, valor, extra) {
@@ -385,6 +432,7 @@
     var a = el.dataset.act, id = el.dataset.id;
     if (!ehAdmin()) return toast('Só o administrador pode fazer isso.');
     if (a === 'avulHist') { av().hist = !av().hist; return render(); }
+    if (a === 'avulFiltro') { av().filtro = id; return render(); }
     if (a === 'avulNovo') return abrirForm(null);
     if (a === 'avulEditar') { var x = todas().find(function (y) { return y.id === id; }); return x && abrirForm(x); }
     if (a === 'avulBaixa') return baixa(id);
@@ -394,6 +442,21 @@
     if (a === 'avulCopiar') return copiarWhatsApp();
     if (a === 'avulPagarPessoa') return pagarPessoa(id);
   };
+
+  /* Lembra quais pessoas estão expandidas, para a lista não fechar depois de um pagamento ou edição */
+  document.addEventListener('toggle', function (ev) {
+    var d = ev.target;
+    if (!d || !d.matches || !d.matches('#avLista details.av-p')) return;
+    var k = d.getAttribute('data-key'); av().abertos = av().abertos || {};
+    if (d.open) av().abertos[k] = true; else delete av().abertos[k];
+  }, true);
+
+  /* Busca por nome: filtra a lista na própria tela, sem recarregar */
+  document.addEventListener('input', function (ev) {
+    if (!ev.target || ev.target.id !== 'avBusca') return;
+    var t = normAv(ev.target.value);
+    document.querySelectorAll('#avLista details.av-p').forEach(function (d) { d.style.display = !t || (d.getAttribute('data-busca') || '').indexOf(t) >= 0 ? '' : 'none'; });
+  });
 
   /* Insere o bloco na aba Diaristas (sem criar menu novo) */
   var base = window.vServicos;

@@ -10,6 +10,17 @@ BASE = "http://127.0.0.1:8765/index.html"
 falhas, erros = [], []
 
 
+def abrir(P, sel):
+    """Abre as pessoas (lista recolhida) e espera o botão ficar visível; a tela pode ser redesenhada logo após a gravação."""
+    loc = P.locator(sel).first
+    for _ in range(30):
+        P.evaluate("() => document.querySelectorAll('#avLista details').forEach(d => d.open = true)")
+        if loc.count() and loc.is_visible():
+            break
+        P.wait_for_timeout(200)
+    return loc
+
+
 def check(cond, msg):
     print(('ok: ' if cond else 'FALHA: ') + msg, flush=True)
     if not cond:
@@ -29,7 +40,7 @@ def rodar(modo):
         P.goto(BASE + '#servdiar'); P.wait_for_timeout(1000)
         P.evaluate("() => { UI.servMes = '2026-11'; UI.servGrupo = 'diaria'; render(); }"); P.wait_for_timeout(700)
         check(P.locator('#avulsasBloco').count() == 1, modo + ': bloco "Diárias avulsas" dentro da aba Diaristas')
-        check(P.locator('text=Diárias avulsas').count() >= 1 and P.locator('[data-act="avulNovo"]').count() == 1, modo + ': botão "+ Diária avulsa" presente')
+        check(P.locator('text=Diárias avulsas').count() >= 1 and P.locator('[data-act="avulNovo"]').count() >= 1, modo + ': botão "+ Diária avulsa" presente')
 
         def total(ym, cat='diariaAvulsa'):
             return P.evaluate("([ym, c]) => relTeste.dados(ym, {}).porCat[c]", [ym, cat])
@@ -38,7 +49,7 @@ def rodar(modo):
         base_av = total('2026-11'); base_geral = geral('2026-11')
 
         # 1) lançar já pago: Maria, trabalhou 10/11, pago em 04/12
-        P.locator('[data-act="avulNovo"]').click(); P.wait_for_selector('#avNome')
+        P.locator('[data-act="avulNovo"]').first.click(); P.wait_for_selector('#avNome')
         P.fill('#avNome', 'Maria Avulsa'); P.fill('#avServico', 'Limpeza da piscina'); P.fill('#avDataTrab', '2026-11-10'); P.fill('#avValor', '150')
         P.select_option('#avSit', 'pago'); P.fill('#avDataPag', '2026-12-04'); P.fill('#avObs', 'Pix da filha')
         P.locator('[data-av="salvar"]').click(); P.wait_for_timeout(500); P.locator('#modals .mbg').last.locator('.mf button.pri').click(); P.wait_for_timeout(1200)
@@ -52,12 +63,12 @@ def rodar(modo):
         check(ev == 1, modo + ': o mesmo lançamento aparece uma única vez no relatório')
 
         # 2) pendente: não aparece no relatório; dar baixa põe; desfazer tira
-        P.locator('[data-act="avulNovo"]').click(); P.wait_for_selector('#avNome')
+        P.locator('[data-act="avulNovo"]').first.click(); P.wait_for_selector('#avNome')
         P.fill('#avNome', 'João Pendente'); P.fill('#avServico', 'Capina'); P.fill('#avDataTrab', '2026-11-12'); P.fill('#avValor', '80')
         P.locator('[data-av="salvar"]').click(); P.wait_for_timeout(800)
         pend_id = ponte.sql("select id from esc_docs where colecao='avulsos' and dados->>'nome'='João Pendente'")[0][0]
         check(abs(total('2026-11') - base_av - 150) < 0.01, modo + ': pendente não entra no relatório')
-        P.locator('[data-act="avulBaixa"][data-id="%s"]' % pend_id).click(); P.wait_for_selector('#avBaixaData')
+        abrir(P, '[data-act="avulBaixa"][data-id="%s"]' % pend_id).click(); P.wait_for_selector('#avBaixaData')
         P.fill('#avBaixaData', '2026-12-05'); P.locator('[data-av="ok"]').click()
         for _ in range(60):  # espera a gravação no servidor terminar (não só a tela)
             if ponte.sql("select dados->>'situacao' from esc_docs where colecao='avulsos' and id='%s'" % pend_id)[0][0] == 'pago': break
@@ -66,12 +77,12 @@ def rodar(modo):
             if abs(total('2026-11') - base_av - 230) < 0.01: break
             P.wait_for_timeout(250)
         check(abs(total('2026-11') - base_av - 230) < 0.01, modo + ': dar baixa põe o valor no relatório (+80)')
-        P.locator('[data-act="avulDesfazer"][data-id="%s"]' % pend_id).click(); P.wait_for_selector('.mbg .mf button.danger')
+        abrir(P, '[data-act="avulDesfazer"][data-id="%s"]' % pend_id).click(); P.wait_for_selector('.mbg .mf button.danger')
         P.locator('#modals .mbg').last.locator('.mf button.danger').click(); P.wait_for_timeout(1000)
         check(abs(total('2026-11') - base_av - 150) < 0.01, modo + ': desfazer tira do relatório (volta a -80)')
 
         # 3) editar valor do pago: relatório reflete uma vez
-        P.locator('[data-act="avulEditar"][data-id="%s"]' % av_id).click(); P.wait_for_selector('#avValor')
+        abrir(P, '[data-act="avulEditar"][data-id="%s"]' % av_id).click(); P.wait_for_selector('#avValor')
         P.fill('#avValor', '170'); P.locator('[data-av="salvar"]').click()
         for _ in range(40):
             if abs(total('2026-11') - base_av - 170) < 0.01: break
@@ -83,7 +94,7 @@ def rodar(modo):
         check(_ok, modo + ': editar valor atualiza o relatório sem duplicar (+170)')
 
         # 4) recibo do pago gera PDF sem erro
-        P.locator('[data-act="avulRecibo"][data-id="%s"]' % av_id).click(); P.wait_for_timeout(1500)
+        abrir(P, '[data-act="avulRecibo"][data-id="%s"]' % av_id).click(); P.wait_for_timeout(1500)
         check(not erros, modo + ': recibo gerado sem erro')
         P.evaluate("() => document.querySelectorAll('#modals .mbg').forEach(m => m.remove())"); P.wait_for_timeout(300)
 
