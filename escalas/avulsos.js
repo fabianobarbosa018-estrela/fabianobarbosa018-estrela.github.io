@@ -62,7 +62,8 @@
     var html = '<div class="mh">' + (a.id ? 'Editar diária avulsa' : '+ Diária avulsa') + '</div><div class="mbd">' +
       campo('avNome', 'Nome da pessoa', 'text', a.nome || '', 'maxlength="80"') +
       campo('avServico', 'Serviço realizado', 'text', a.servico || '', 'maxlength="120" placeholder="Ex.: limpeza da piscina"') +
-      campo('avDataTrab', 'Data trabalhada', 'date', a.dataTrab || C.hojeISO()) +
+      (a.id ? campo('avDataTrab', 'Data trabalhada', 'date', a.dataTrab || C.hojeISO()) :
+        '<div class="small" style="margin-bottom:8px">Datas trabalhadas<div style="display:flex;gap:6px;margin-top:3px"><input id="avDataTrab" type="date" value="' + C.hojeISO() + '" style="flex:1;min-width:0"><button type="button" class="btn sm" data-av="addData">+ Dia</button></div><div id="avDatas" class="small" style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px"></div></div>') +
       campo('avValor', 'Valor da diária (R$)', 'number', a.valor != null ? a.valor : '', 'min="0" step="0.01" inputmode="decimal"') +
       '<label class="small" style="display:block;margin-bottom:8px">Situação<select id="avSit" style="width:100%;margin-top:3px"><option value="pendente"' + (pago ? '' : ' selected') + '>Pendente</option><option value="pago"' + (pago ? ' selected' : '') + '>Pago</option></select></label>' +
       '<div id="avDataPagBox" style="' + (pago ? '' : 'display:none') + '">' + campo('avDataPag', 'Data do pagamento', 'date', a.dataPag || C.hojeISO()) + '</div>' +
@@ -79,7 +80,6 @@
   function validar(d) {
     if (!d.nome) return 'Informe o nome da pessoa.';
     if (!d.servico) return 'Informe o serviço realizado.';
-    if (!d.dataTrab) return 'Informe a data trabalhada.';
     if (!(d.valor > 0)) return 'Informe o valor da diária.';
     if (d.situacao === 'pago' && !d.dataPag) return 'Informe a data do pagamento.';
     return '';
@@ -88,6 +88,22 @@
   function abrirForm(a) {
     var w = abrirModal(formulario(a));
     var sit = w.querySelector('#avSit'), box = w.querySelector('#avDataPagBox');
+    var novo = !(a && a.id);
+    var datas = [];
+    var lista = w.querySelector('#avDatas');
+    function desenhaDatas() {
+      if (!lista) return;
+      lista.innerHTML = datas.map(function (dt, i) { return '<span style="background:#e7f1f4;border-radius:999px;padding:3px 10px">' + dBR(dt) + ' <button type="button" data-rm="' + i + '" style="border:0;background:none;cursor:pointer;font-weight:700">×</button></span>'; }).join('');
+      lista.querySelectorAll('[data-rm]').forEach(function (b) { b.onclick = function () { datas.splice(+b.getAttribute('data-rm'), 1); desenhaDatas(); }; });
+    }
+    if (novo) {
+      w.querySelector('[data-av="addData"]').onclick = function () {
+        var v = w.querySelector('#avDataTrab').value;
+        if (!v) return;
+        if (datas.indexOf(v) < 0) datas.push(v);
+        datas.sort(); desenhaDatas(); w.querySelector('#avErro').textContent = '';
+      };
+    }
     sit.onchange = function () { box.style.display = sit.value === 'pago' ? '' : 'none'; };
     w.querySelector('[data-av="cancelar"]').onclick = function () { fecharModal(w); };
     w.querySelector('[data-av="salvar"]').onclick = async function () {
@@ -95,19 +111,34 @@
       var d = lerForm(w), erro = validar(d);
       if (erro) { w.querySelector('#avErro').textContent = erro; return; }
       var atual = a && a.id ? a : null;
+      var dias = atual ? [d.dataTrab] : datas.slice();
+      if (!atual && d.dataTrab && dias.indexOf(d.dataTrab) < 0) dias.push(d.dataTrab);
+      dias.sort();
+      if (!dias.length) { w.querySelector('#avErro').textContent = 'Informe ao menos uma data trabalhada.'; return; }
       var virouPago = d.situacao === 'pago' && !(atual && atual.situacao === 'pago');
-      var comp = d.dataTrab.slice(0, 7);
-      if (mesFechado(comp) || (atual && mesFechado(atual.comp))) { w.querySelector('#avErro').textContent = 'Esse mês está encerrado. Só o administrador pode reabrir.'; return; }
+      if (dias.some(function (dt) { return mesFechado(dt.slice(0, 7)); }) || (atual && mesFechado(atual.comp))) { w.querySelector('#avErro').textContent = 'Esse mês está encerrado. Só o administrador pode reabrir.'; return; }
       if (virouPago) {
-        var ok = await modalMsg('Confirmar pagamento', '<p>Confirmar o pagamento de <b>' + brlAv(d.valor) + '</b> para <b>' + esc(d.nome) + '</b>?</p><p class="small muted">Entra no relatório de ' + esc(nomeMesAv(comp)) + ' em Diárias avulsas, com a data ' + dBR(d.dataPag) + '.</p>', [{ t: 'Voltar', v: false }, { t: 'Confirmar', c: 'pri', v: true }]);
+        var qtd = dias.length, total = Math.round(d.valor * qtd * 100) / 100;
+        var txt = qtd > 1 ? '<p>Confirmar o pagamento de <b>' + qtd + ' diárias</b> de <b>' + brlAv(d.valor) + '</b> cada (total <b>' + brlAv(total) + '</b>) para <b>' + esc(d.nome) + '</b>?</p><p class="small muted">Cada dia entra no relatório do próprio mês, com a data ' + dBR(d.dataPag) + '.</p>'
+          : '<p>Confirmar o pagamento de <b>' + brlAv(d.valor) + '</b> para <b>' + esc(d.nome) + '</b>?</p><p class="small muted">Entra no relatório de ' + esc(nomeMesAv(dias[0].slice(0, 7))) + ' em Diárias avulsas, com a data ' + dBR(d.dataPag) + '.</p>';
+        var ok = await modalMsg('Confirmar pagamento', txt, [{ t: 'Voltar', v: false }, { t: 'Confirmar', c: 'pri', v: true }]);
         if (!ok) return;
       }
       salvando = true;
+      var feitos = 0;
       try {
-        var id = atual ? atual.id : 'av' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-        await Store.set('avulsos', id, Object.assign({}, atual || {}, d, { id: id, comp: comp, por: S.usuarioNome || 'Administrador', editadoEm: new Date().toISOString() }));
-        fecharModal(w); toast(virouPago ? 'Pagamento registrado: ' + brlAv(d.valor) + ' para ' + d.nome + '.' : 'Diária avulsa salva.');
-      } catch (e) { if (e && e.message !== 'perm' && e.message !== 'ro' && e.message !== 'encerrado') toast('Não foi possível salvar. Tente de novo.'); }
+        for (var i = 0; i < dias.length; i++) {
+          var id = atual ? atual.id : 'av' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7) + i;
+          await Store.set('avulsos', id, Object.assign({}, atual || {}, d, { id: id, dataTrab: dias[i], comp: dias[i].slice(0, 7), por: S.usuarioNome || 'Administrador', editadoEm: new Date().toISOString() }));
+          feitos++;
+        }
+        fecharModal(w);
+        var nomeMsg = d.nome;
+        toast(dias.length > 1 ? feitos + ' diárias salvas para ' + nomeMsg + (virouPago ? ' (pagas).' : '.') : (virouPago ? 'Pagamento registrado: ' + brlAv(d.valor) + ' para ' + nomeMsg + '.' : 'Diária avulsa salva.'));
+      } catch (e) {
+        if (feitos > 0) { fecharModal(w); toast(feitos + ' de ' + dias.length + ' diárias foram salvas. Confira a lista antes de lançar o restante.'); }
+        else if (e && e.message !== 'perm' && e.message !== 'ro' && e.message !== 'encerrado') toast('Não foi possível salvar. Tente de novo.');
+      }
       finally { salvando = false; }
     };
   }
