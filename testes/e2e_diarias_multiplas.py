@@ -47,6 +47,14 @@ def rodar(modo):
         rows = ponte.sql("select dados->>'dataTrab', dados->>'comp', dados->>'situacao', (dados->>'valor')::numeric from esc_docs where colecao='avulsos' and not apagado and dados->>'nome'='Aquily' order by 1")
         check(rows == [('2026-11-03', '2026-11', 'pago', 100), ('2026-11-05', '2026-11', 'pago', 100)] or [(r[0], r[1], r[2], float(r[3])) for r in rows] == [('2026-11-03', '2026-11', 'pago', 100.0), ('2026-11-05', '2026-11', 'pago', 100.0)], modo + ': gravou um lançamento por dia, sem duplicar (%s)' % (rows,))
         check(abs(total('2026-11') - base_av - 200) < 0.01, modo + ': relatório soma 2 diárias (+200)')
+        # excluir um dos lançamentos por engano: sai do relatório (-100) e some do banco
+        id_excl = ponte.sql("select id from esc_docs where colecao='avulsos' and not apagado and dados->>'nome'='Aquily' and dados->>'dataTrab'='2026-11-05'")[0][0]
+        P.wait_for_timeout(400)
+        P.locator('[data-act="avulExcluir"][data-id="%s"]' % id_excl).click(); P.wait_for_selector('#modals .mbg .mf button.danger')
+        P.locator('#modals .mbg').last.locator('.mf button.danger').click(); P.wait_for_timeout(1200)
+        apagados = ponte.sql("select apagado from esc_docs where id=%s", None) if False else ponte.sql("select apagado from esc_docs where colecao='avulsos' and id='%s'" % id_excl)
+        check(apagados and apagados[0][0] is True, modo + ': excluir marca o lançamento como apagado no servidor')
+        check(abs(total('2026-11') - base_av - 100) < 0.01, modo + ': excluir tira o valor do relatório (sobra +100)')
         check(not erros, modo + ': sem erro de página')
         b.close()
 

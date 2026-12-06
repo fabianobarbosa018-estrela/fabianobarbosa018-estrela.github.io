@@ -41,6 +41,7 @@
         if (adm && !fechado) {
           acoes += pagoEm(a) ? '<button class="btn sm" data-act="avulDesfazer" data-id="' + esc(a.id) + '">Desfazer pagamento</button>' : '<button class="btn sm pri" data-act="avulBaixa" data-id="' + esc(a.id) + '">Dar baixa</button>';
           acoes += ' <button class="btn sm" data-act="avulEditar" data-id="' + esc(a.id) + '">Editar</button>';
+          acoes += ' <button class="btn sm danger" data-act="avulExcluir" data-id="' + esc(a.id) + '">Excluir</button>';
         }
         if (pagoEm(a)) acoes += ' <button class="btn sm" data-act="avulRecibo" data-id="' + esc(a.id) + '">Recibo</button>';
         h += '<tr><td><b>' + esc(a.nome) + '</b>' + (a.obs ? '<div class="small muted">' + esc(a.obs) + '</div>' : '') + '</td><td>' + esc(a.servico || '') + '</td><td>' + dBR(a.dataTrab) + '</td><td class="num">' + brlAv(a.valor) + '</td><td>' + sit + '</td><td style="white-space:nowrap">' + acoes + '</td></tr>';
@@ -175,6 +176,17 @@
   }
 
   /* Recibo em PDF (mesmo padrão visual dos relatórios) */
+  async function excluir(id) {
+    var a = todas().find(function (x) { return x.id === id; }); if (!a) return;
+    if (mesFechado(a.comp)) return toast('Esse mês está encerrado. Só o administrador pode reabrir.');
+    var ok = await modalMsg('Excluir diária', '<p>Apagar a diária de <b>' + brlAv(a.valor) + '</b> para <b>' + esc(a.nome) + '</b> (' + dBR(a.dataTrab) + ')?</p><p class="small muted">Use apenas para lançamento feito por engano. Se foi pago, o valor sai do relatório.</p>', [{ t: 'Cancelar', v: false }, { t: 'Excluir', c: 'danger', v: true }]);
+    if (!ok) return;
+    try {
+      await Store.del('avulsos', a.id);
+      toast('Diária excluída.');
+    } catch (e) { if (e && e.message !== 'perm' && e.message !== 'ro' && e.message !== 'encerrado') toast('Não foi possível excluir. Tente de novo.'); }
+  }
+
   async function recibo(id) {
     var a = todas().find(function (x) { return x.id === id; }); if (!a) return;
     try { await carregarScript('libs/jspdf.umd.min.js'); }
@@ -211,6 +223,7 @@
     if (a === 'avulBaixa') return baixa(id);
     if (a === 'avulDesfazer') return desfazer(id);
     if (a === 'avulRecibo') return recibo(id);
+    if (a === 'avulExcluir') return excluir(id);
   };
 
   /* Insere o bloco na aba Diaristas (sem criar menu novo) */
