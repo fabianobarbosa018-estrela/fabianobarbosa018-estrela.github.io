@@ -3056,7 +3056,7 @@ function servDiaPagar(mes, pid) {
   const w = abrirModal(`<div class="mh">Lançar pagamento · ${esc(nome)}</div><div class="mbd">
     <p class="small muted">Saldo em aberto: <b>R$ ${servMoeda(c.saldo)}</b> · ${servMesNome(mes)}. O pagamento só conta como pago depois que o diarista assinar o recibo.</p>
     <div class="row mt"><label style="flex:1">Valor (R$)<input id="diaValor" type="number" step="0.01" min="0" value="${(c.saldo > 0 ? c.saldo : 0).toFixed(2)}"></label><label style="flex:1">Data do pagamento<input id="diaData" type="date" value="${C.hojeISO()}"></label></div>
-    </div><div class="mf"><button class="btn" data-act="ajFechar">Cancelar</button><button class="btn pri" data-act="servDiaSalvar" data-pid="${esc(pid)}" data-mes="${mes}">Salvar e enviar recibo</button></div>`, true);
+    </div><div class="mf"><button class="btn" data-act="ajFechar">Cancelar</button><button class="btn" data-act="servDiaJaPago" data-pid="${esc(pid)}" data-mes="${mes}" title="Para pagamentos já feitos antes: registra como pago, sem recibo">Já foi pago (sem recibo)</button><button class="btn pri" data-act="servDiaSalvar" data-pid="${esc(pid)}" data-mes="${mes}">Salvar e enviar recibo</button></div>`, true);
   return w;
 }
 async function servDiaSalvar(el) {
@@ -3071,6 +3071,30 @@ async function servDiaSalvar(el) {
   fecharModal(w);
   const nome = _capNome((S.prestadores.find(x => x.id === pid) || {}).nome || '');
   try { const atual = S.servicos[servKey(mes, pid)] || {}; const lista = servListaDia(atual).slice(); lista.push({ id: 'p' + Date.now(), valor: r2(valor), data, status: 'pendente' }); await servSalvar(mes, pid, { pagosDia: lista }); log('servicos', 'Pagamento lançado (aguardando assinatura): ' + nome + ' · ' + mes + ' · R$ ' + servMoeda(valor)); toast('Pagamento lançado. Aguarda a assinatura do recibo.'); } catch (e) { toast('Não foi possível lançar o pagamento. Tente de novo.'); }
+  render();
+}
+/* Pagamento já feito antes (ex.: acerto em dinheiro/Pix combinado): entra como pago na data informada, sem recibo.
+   Só o que for lançado depois continua em aberto. */
+async function servDiaJaPago(el) {
+  const w = el.closest('.mbg'), mes = el.dataset.mes, pid = el.dataset.pid;
+  const valor = r2((w.querySelector('#diaValor') || {}).value || 0), data = (w.querySelector('#diaData') || {}).value || '';
+  if (!(valor > 0)) return toast('Informe um valor maior que zero.');
+  if (!data) return toast('Informe a data em que o pagamento foi feito.');
+  const cc = servCalc(mes, pid), pgc = cc.pagos && cc.pagos[0];
+  const saldoAtual = pgc ? r2((pgc.valor || 0) - (pgc.valorPago || 0)) : 0;
+  if (valor > saldoAtual + 0.004) return toast('O valor passa do saldo (R$ ' + servMoeda(Math.max(0, saldoAtual)) + '). Ajuste o valor.');
+  const nome = _capNome((S.prestadores.find(x => x.id === pid) || {}).nome || '');
+  const ok = await modalMsg('Confirmar pagamento já feito', `<p>Registrar <b>R$ ${servMoeda(valor)}</b> para <b>${esc(nome)}</b> como <b>pago em ${data.split('-').reverse().join('/')}</b>?</p><p class="small muted">Não precisa de assinatura de recibo. As diárias lançadas depois continuam em aberto.</p>`, [{ t: 'Voltar', v: false }, { t: 'Confirmar', c: 'pri', v: true }]);
+  if (!ok) return;
+  fecharModal(w);
+  try {
+    const atual = S.servicos[servKey(mes, pid)] || {};
+    const lista = servListaDia(atual).slice();
+    lista.push({ id: 'p' + Date.now(), valor: r2(valor), data, status: 'pago', por: S.usuarioNome || 'Administrador', jaPago: true });
+    await servSalvar(mes, pid, { pagosDia: lista });
+    log('servicos', 'Pagamento já feito registrado: ' + nome + ' · ' + mes + ' · R$ ' + servMoeda(valor) + ' em ' + data.split('-').reverse().join('/'));
+    toast('Registrado como pago: R$ ' + servMoeda(valor) + '.');
+  } catch (e) { toast('Não foi possível registrar. Tente de novo.'); }
   render();
 }
 async function servDiaDesfazer(mes, pid, entryId) {
@@ -5834,7 +5858,7 @@ document.getElementById('burger').onclick = () => { document.getElementById('sid
 document.getElementById('shade').onclick = () => { document.getElementById('side').classList.remove('open'); document.getElementById('shade').classList.remove('on'); };
 
 const ACOES_SO_ADMIN = ['rhNovo', 'rhEditar', 'rhDesligar', 'rhReativar', 'rhTransferir', 'rhFeriasAdd', 'rhFeriasDel', 'rhOcorr', 'rhDocVer', 'aprovar', 'aprovarMes', 'reabrir', 'excluirEscala', 'editarAprovada', 'escDevolver', 'novoFunc', 'importarFunc', 'editFunc', 'transfFunc', 'delFunc', 'novoSetor', 'editSetor', 'setorMover', 'delSetor', 'addSug', 'delAntigas', 'ferAdd', 'ferDel', 'ferNac', 'trocarSenha', 'listarBk', 'baixarBk', 'backup', 'salvarCfg', 'removerAssinatura', 'vtValor', 'expPDF', 'expPrint', 'expXLS', 'baixarSetor', 'enviarSetor'];
-const ACOES_SERVICOS_COMPLETO = ['prestLista', 'prestNovo', 'prestEditar', 'prestSalvar', 'servAjustes', 'ajSalvar', 'servPagar', 'servDiaPagar', 'servDiaSalvar', 'servDiaDesfazer', 'servGrupoTab', 'servPagarGrupo', 'servPagarDif', 'servLotes', 'lotesSalvar', 'servFechPdf', 'servFechPrint'];
+const ACOES_SERVICOS_COMPLETO = ['prestLista', 'prestNovo', 'prestEditar', 'prestSalvar', 'servAjustes', 'ajSalvar', 'servPagar', 'servDiaPagar', 'servDiaSalvar', 'servDiaJaPago', 'servDiaDesfazer', 'servGrupoTab', 'servPagarGrupo', 'servPagarDif', 'servLotes', 'lotesSalvar', 'servFechPdf', 'servFechPrint'];
 document.addEventListener('click', async ev => {
   const el = ev.target.closest('[data-act]'); if (!el) return;
   const act = el.dataset.act, id = el.dataset.id;
@@ -5875,6 +5899,7 @@ document.addEventListener('click', async ev => {
     case 'servPagar': return servPagar(UI.servMes, el.dataset.pid, el.dataset.lote);
     case 'servDiaPagar': return servDiaPagar(UI.servMes, el.dataset.pid);
     case 'servDiaSalvar': return servDiaSalvar(el);
+    case 'servDiaJaPago': return servDiaJaPago(el);
     case 'servDiaDesfazer': return servDiaDesfazer(UI.servMes, el.dataset.pid, el.dataset.lote);
     case 'servGrupoTab': UI.servGrupo = el.dataset.g; UI.servPer = undefined; UI.rota = el.dataset.g === 'diaria' ? 'servdiar' : 'servprest'; try { history.replaceState(null, '', '#' + UI.rota); } catch (e) { } return render();
     case 'servPerChip': UI.servPer = el.dataset.id; return render();
