@@ -2714,15 +2714,37 @@ function servTextoDiaristas(mes) {
   const vis = servPrestadores().filter(p => (p.modalidade || 'diaria') === 'diaria');
   const linhas = ['SERVIÇOS PRESTADOS', ''];
   let total = 0;
+  // Diárias avulsas pendentes do mês, agrupadas por pessoa (mesma identidade usada na aba Diaristas)
+  const avGr = {};
+  (S.avulsos || []).forEach(a => {
+    if (!a || a.apagado || a.comp !== mes || a.situacao === 'pago' || !(+a.valor > 0)) return;
+    const k = a.pessoaId || String(a.nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const g = avGr[k] = avGr[k] || { nome: a.nome || '', pix: '', valor: 0, dias: [], servicos: [] };
+    if (a.pix) g.pix = a.pix;
+    g.valor = r2(g.valor + (+a.valor || 0));
+    g.dias.push(a.dataTrab || ''); if (a.servico && !g.servicos.includes(a.servico)) g.servicos.push(a.servico);
+  });
+  const diasBR = ds => ds.slice().sort().map(d => d.slice(8, 10) + '/' + d.slice(5, 7)).join(', ');
   vis.forEach(p => {
     const c = servCalc(mes, p.id);
     // Só copia quem ainda tem valor a pagar: lote já marcado como pago sai da lista
     const valor = lote ? (c.pagos[idx].pago ? r2(c.pagos[idx].valor - (c.pagos[idx].valorPago ?? c.pagos[idx].valor)) : c.pagos[idx].valor) : r2(c.liquido - c.pago);
-    if (!(valor > 0.004)) return;
-    total = r2(total + valor);
+    const av = avGr['pr:' + p.id];
+    if (av) delete avGr['pr:' + p.id];
+    const valorTot = r2(valor + (av ? av.valor : 0));
+    if (!(valorTot > 0.004)) return;
+    total = r2(total + valorTot);
     const f = (p.funcao || '').trim();
     const pix = (p.pix || '') + (p.titular ? ' · ' + p.titular : '');
-    linhas.push(`${SERV_EMOJI[f] || '👤'} ${_capNome(p.nome || '')}`, `R$ ${servMoeda(valor)}`, `Pix: ${pix}`.trimEnd(), `Serviço: ${f || '—'}`, '');
+    linhas.push(`${SERV_EMOJI[f] || '👤'} ${_capNome(p.nome || '')}`, `R$ ${servMoeda(valorTot)}`, `Pix: ${pix}`.trimEnd(), `Serviço: ${f || '—'}`);
+    if (av) linhas.push(`Diárias avulsas: ${diasBR(av.dias)} (R$ ${servMoeda(av.valor)})`);
+    linhas.push('');
+  });
+  // Pessoas só com diárias avulsas (uma linha por pessoa, com todas as datas)
+  Object.keys(avGr).sort((a, b) => String(avGr[a].nome).localeCompare(String(avGr[b].nome), 'pt-BR')).forEach(k => {
+    const g = avGr[k];
+    total = r2(total + g.valor);
+    linhas.push(`👤 ${_capNome(g.nome)}`, `R$ ${servMoeda(g.valor)}`, `Pix: ${g.pix || '—'}`, `Serviço: ${g.servicos.join(', ') || '—'}`, `Dias: ${diasBR(g.dias)}`, '');
   });
   linhas.push(`TOTAL: R$ ${servMoeda(total)}`);
   return linhas.join('\n');
