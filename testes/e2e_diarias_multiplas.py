@@ -49,7 +49,7 @@ def rodar(modo):
         check(abs(total('2026-11') - base_av - 200) < 0.01, modo + ': relatório soma 2 diárias (+200)')
         # totais por pessoa na lista (Aquily: 2 dias = R$ 200) e botão de WhatsApp
         resumo = P.locator('#avulsasBloco').inner_text()
-        check('Total por pessoa' in resumo and 'Aquily' in resumo and 'R$ 200,00' in resumo, modo + ': lista mostra total por pessoa (Aquily, R$ 200,00)')
+        check('Pessoas (toque' in resumo and 'Aquily' in resumo and 'R$ 200,00' in resumo, modo + ': lista mostra pessoa com total (Aquily, R$ 200,00)')
         check(P.locator('[data-act="avulCopiar"]').count() == 1, modo + ': botão "Copiar para WhatsApp" presente')
         # excluir um dos lançamentos por engano: sai do relatório (-100) e some do banco
         id_excl = ponte.sql("select id from esc_docs where colecao='avulsos' and not apagado and dados->>'nome'='Aquily' and dados->>'dataTrab'='2026-11-05'")[0][0]

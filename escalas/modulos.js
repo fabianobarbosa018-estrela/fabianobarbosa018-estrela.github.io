@@ -86,7 +86,9 @@
     var out = [];
     (S.avulsos || []).forEach(function (a) {
       if (a.situacao !== 'pago' || !a.dataPag || !(+a.valor > 0)) return;
-      out.push(ev('diariaAvulsa', 'av:' + a.id, _capNome(a.nome || ''), '', (a.servico || '') + ' · trabalhado em ' + dataBR(a.dataTrab), a.valor, a.dataPag, String(a.comp || (a.dataTrab || '').slice(0, 7)), false));
+      /* uma pessoa = uma linha de agrupamento (pid pela pessoa, não pelo lançamento) */
+      var chave = a.pessoaId || String(a.nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+      out.push(ev('diariaAvulsa', 'avp:' + chave, _capNome(a.nome || ''), '', (a.servico || '') + ' · trabalhado em ' + dataBR(a.dataTrab), a.valor, a.dataPag, String(a.comp || (a.dataTrab || '').slice(0, 7)), false));
     });
     return out;
   }

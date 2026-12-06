@@ -48,7 +48,7 @@ def rodar(modo):
         check(abs(total('2026-11') - base_av - 150) < 0.01, modo + ': entra no relatório de novembro, categoria Diárias avulsas (+150)')
         check(abs(geral('2026-11') - base_geral - 150) < 0.01, modo + ': total geral pago sobe 150, uma única vez')
         check(total('2026-12') == 0, modo + ': dezembro começa zerado (pagamento de 04/12 de trabalho de novembro não vai para dezembro)')
-        ev = P.evaluate("(id) => relTeste.dados('2026-11', {}).todos.filter(r => r.pid === 'av:' + id).length", av_id)
+        ev = P.evaluate("(id) => relTeste.dados('2026-11', {}).todos.filter(r => r.pid.startsWith('avp:') && r.nome === 'Maria Avulsa').length")
         check(ev == 1, modo + ': o mesmo lançamento aparece uma única vez no relatório')
 
         # 2) pendente: não aparece no relatório; dar baixa põe; desfazer tira

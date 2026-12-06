@@ -20,13 +20,23 @@
     return lista.sort(function (a, b) { return (a.dataTrab || '').localeCompare(b.dataTrab || '') || a.nome.localeCompare(b.nome, 'pt-BR'); });
   }
   function pagoEm(a) { return a.situacao === 'pago'; }
+  function normAv(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+  /* Identificador da pessoa: pessoaId (quando existe) ou o nome normalizado (lançamentos antigos) */
+  function chavePessoa(a) { return a.pessoaId || normAv(a.nome); }
+  function nomesUsados() {
+    var m = {};
+    todas().forEach(function (a) { var k = normAv(a.nome); if (k && !m[k]) m[k] = String(a.nome).trim(); });
+    return Object.keys(m).map(function (k) { return m[k]; }).sort(function (x, y) { return x.localeCompare(y, 'pt-BR'); });
+  }
 
-  /* Agrupa os lançamentos por pessoa (nome igual = mesma pessoa), com total e pendente */
+  /* Agrupa os lançamentos por pessoa (identificador único, não pelo nome solto) */
   function resumoPessoas(lista) {
     var m = {};
     lista.forEach(function (a) {
-      var k = String(a.nome || '').trim().toLowerCase();
-      (m[k] = m[k] || { nome: String(a.nome || '').trim(), linhas: [] }).linhas.push(a);
+      var k = chavePessoa(a);
+      var p = m[k] = m[k] || { key: k, nome: String(a.nome || '').trim(), pix: '', linhas: [] };
+      if (a.pix) p.pix = a.pix;
+      p.linhas.push(a);
     });
     return Object.keys(m).map(function (k) {
       var p = m[k];
@@ -42,7 +52,8 @@
     var lista = doMes(ym), pessoas = resumoPessoas(lista);
     var linhas = ['*Diárias avulsas · ' + nomeMesAv(ym) + '*', ''];
     pessoas.forEach(function (p) {
-      linhas.push('*' + p.nome + '* — ' + p.linhas.length + ' dia(s) — ' + brlAv(p.total));
+      linhas.push('*' + p.nome + '* — ' + p.linhas.length + ' dia(s) — ' + brlAv(p.total) + (p.pend > 0 ? ' (pendente ' + brlAv(p.pend) + ')' : ''));
+      if (p.pix) linhas.push('   Pix: ' + p.pix);
       p.linhas.forEach(function (a) { linhas.push('   ' + dBR(a.dataTrab) + ' · ' + (a.servico || 'diária') + ' · ' + brlAv(a.valor) + (pagoEm(a) ? ' (pago ' + dBR(a.dataPag) + ')' : ' (pendente)')); });
       linhas.push('');
     });
@@ -90,11 +101,15 @@
       });
       h += '</tbody></table></div>';
       h += '<div class="row small" style="gap:14px;margin-top:8px;flex-wrap:wrap"><span>Pago: <b>' + brlAv(pago) + '</b></span><span>Pendente: <b>' + brlAv(pend) + '</b></span></div>';
-      h += '<div style="margin-top:12px"><b class="small">Total por pessoa</b>';
+      h += '<div style="margin-top:12px"><b class="small">Pessoas (toque no nome para ver os dias)</b>';
       resumoPessoas(lista).forEach(function (p) {
-        h += '<div class="small" style="border-top:1px solid #e5e7eb;padding:6px 0"><b>' + esc(p.nome) + '</b> · ' + p.linhas.length + ' dia(s) · <b>' + brlAv(p.total) + '</b>' +
-          (p.pend > 0 ? ' <span style="color:#8a6414">(pendente ' + brlAv(p.pend) + ')</span>' : '') +
-          '<div class="muted">' + p.linhas.map(function (a) { return dBR(a.dataTrab) + ' ' + brlAv(a.valor) + (pagoEm(a) ? '' : ' pend.'); }).join(' · ') + '</div></div>';
+        h += '<details style="border-top:1px solid #e5e7eb;padding:6px 0"><summary class="small" style="cursor:pointer"><b>' + esc(p.nome) + '</b> · ' + p.linhas.length + ' dia(s) · <b>' + brlAv(p.total) + '</b>' +
+          (p.pend > 0 ? ' <span style="color:#8a6414">· pendente ' + brlAv(p.pend) + '</span>' : ' <span style="color:#0f4c5c">· pago</span>') + (p.pix ? ' · Pix ' + esc(p.pix) : '') + '</summary>';
+        p.linhas.forEach(function (a) {
+          h += '<div class="small" style="padding:3px 0 3px 12px">' + dBR(a.dataTrab) + ' · ' + brlAv(a.valor) + ' · ' + (pagoEm(a) ? 'pago ' + dBR(a.dataPag) : '<span style="color:#8a6414">pendente</span>') + '</div>';
+        });
+        if (adm && !fechado && p.pend > 0) h += '<div style="padding:6px 0 0 12px"><button class="btn sm pri" data-act="avulPagarPessoa" data-id="' + esc(p.key) + '">Pagar pendentes (' + brlAv(p.pend) + ')</button></div>';
+        h += '</details>';
       });
       h += '</div>';
       h += '<div class="row" style="margin-top:10px"><button class="btn sm" data-act="avulCopiar">Copiar para WhatsApp</button></div>';
@@ -111,7 +126,10 @@
     a = a || {};
     var pago = a.situacao === 'pago';
     var html = '<div class="mh">' + (a.id ? 'Editar diária avulsa' : '+ Diária avulsa') + '</div><div class="mbd">' +
-      campo('avNome', 'Nome da pessoa', 'text', a.nome || '', 'maxlength="80"') +
+      campo('avNome', 'Nome da pessoa', 'text', a.nome || '', 'maxlength="80" list="avNomes" autocomplete="off"') +
+      '<datalist id="avNomes">' + nomesUsados().map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist>' +
+      '<div id="avPessoa" class="small muted" style="margin:-4px 0 8px;min-height:16px"></div>' +
+      campo('avPix', 'Chave Pix da pessoa (opcional)', 'text', a.pix || '', 'maxlength="120"') +
       campo('avServico', 'Serviço realizado', 'text', a.servico || '', 'maxlength="120" placeholder="Ex.: limpeza da piscina"') +
       (a.id ? campo('avDataTrab', 'Data trabalhada', 'date', a.dataTrab || C.hojeISO()) :
         '<div class="small" style="margin-bottom:8px">Datas trabalhadas<div style="display:flex;gap:6px;margin-top:3px"><input id="avDataTrab" type="date" value="' + C.hojeISO() + '" style="flex:1;min-width:0"><button type="button" class="btn sm" data-av="addData">+ Dia</button></div><div id="avDatas" class="small" style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px"></div></div>') +
@@ -126,7 +144,7 @@
 
   function lerForm(w) {
     var v = function (id) { var el = w.querySelector('#' + id); return el ? el.value.trim() : ''; };
-    return { nome: v('avNome'), servico: v('avServico'), dataTrab: v('avDataTrab'), valor: Math.round((+v('avValor').replace(',', '.') || 0) * 100) / 100, situacao: v('avSit'), dataPag: v('avSit') === 'pago' ? v('avDataPag') : '', obs: v('avObs') };
+    return { nome: v('avNome'), servico: v('avServico'), dataTrab: v('avDataTrab'), valor: Math.round((+v('avValor').replace(',', '.') || 0) * 100) / 100, situacao: v('avSit'), dataPag: v('avSit') === 'pago' ? v('avDataPag') : '', obs: v('avObs'), pix: v('avPix') };
   }
   function validar(d) {
     if (!d.nome) return 'Informe o nome da pessoa.';
@@ -156,6 +174,15 @@
       };
     }
     sit.onchange = function () { box.style.display = sit.value === 'pago' ? '' : 'none'; };
+    var nomeEl = w.querySelector('#avNome'), pixEl = w.querySelector('#avPix'), dica = w.querySelector('#avPessoa');
+    function mostraPessoa() {
+      var k = normAv(nomeEl.value), achados = todas().filter(function (x) { return normAv(x.nome) === k; });
+      if (!k || !achados.length) { dica.textContent = k ? 'Pessoa nova.' : ''; return; }
+      var pix = achados.map(function (x) { return x.pix; }).filter(Boolean).pop() || '';
+      dica.textContent = 'Já existe ' + achados.length + ' lançamento(s) de ' + nomeEl.value.trim() + (pix && !pixEl.value ? ' · usando o Pix cadastrado' : '');
+      if (!pixEl.value && pix) pixEl.value = pix;
+    }
+    nomeEl.addEventListener('change', mostraPessoa); nomeEl.addEventListener('blur', mostraPessoa);
     w.querySelector('[data-av="cancelar"]').onclick = function () { fecharModal(w); };
     w.querySelector('[data-av="salvar"]').onclick = async function () {
       if (salvando) return;
@@ -166,6 +193,24 @@
       if (!atual && d.dataTrab && dias.indexOf(d.dataTrab) < 0) dias.push(d.dataTrab);
       dias.sort();
       if (!dias.length) { w.querySelector('#avErro').textContent = 'Informe ao menos uma data trabalhada.'; return; }
+      /* Identificador da pessoa: mesmo nome já existente pede confirmação, para não misturar homônimos */
+      var pid = atual ? chavePessoa(atual) : null;
+      if (!atual) {
+        var chaves = [];
+        todas().forEach(function (x) { if (normAv(x.nome) === normAv(d.nome) && chaves.indexOf(chavePessoa(x)) < 0) chaves.push(chavePessoa(x)); });
+        if (chaves.length) {
+          var mesma = await modalMsg('Pessoa já cadastrada', '<p>Já existe <b>' + esc(d.nome) + '</b> nas diárias avulsas. É a <b>mesma pessoa</b>?</p><p class="small muted">Se for outra pessoa com o mesmo nome, escolha "Outra pessoa": os pagamentos ficam separados.</p>', [{ t: 'Outra pessoa', v: 'outra' }, { t: 'Mesma pessoa', c: 'pri', v: 'mesma' }]);
+          if (!mesma) return;
+          pid = mesma === 'mesma' ? chaves[0] : 'pa' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        } else pid = 'pa' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      }
+      /* Duplicidade: mesma pessoa, mesmo dia */
+      var repetidos = dias.filter(function (dt) { return todas().some(function (x) { return (!atual || x.id !== atual.id) && chavePessoa(x) === pid && x.dataTrab === dt; }); });
+      if (repetidos.length) {
+        var lista2 = repetidos.map(dBR).join(', ');
+        var sim = await modalMsg('Possível duplicidade', '<p><b>' + esc(d.nome) + '</b> já tem diária lançada em <b>' + lista2 + '</b>.</p><p class="small muted">Lançar mesmo assim?</p>', [{ t: 'Cancelar', v: false }, { t: 'Lançar mesmo assim', c: 'danger', v: true }]);
+        if (!sim) return;
+      }
       var virouPago = d.situacao === 'pago' && !(atual && atual.situacao === 'pago');
       if (dias.some(function (dt) { return mesFechado(dt.slice(0, 7)); }) || (atual && mesFechado(atual.comp))) { w.querySelector('#avErro').textContent = 'Esse mês está encerrado. Só o administrador pode reabrir.'; return; }
       if (virouPago) {
@@ -180,7 +225,7 @@
       try {
         for (var i = 0; i < dias.length; i++) {
           var id = atual ? atual.id : 'av' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7) + i;
-          await Store.set('avulsos', id, Object.assign({}, atual || {}, d, { id: id, dataTrab: dias[i], comp: dias[i].slice(0, 7), por: S.usuarioNome || 'Administrador', editadoEm: new Date().toISOString() }));
+          await Store.set('avulsos', id, Object.assign({}, atual || {}, d, { id: id, pessoaId: pid, dataTrab: dias[i], comp: dias[i].slice(0, 7), por: S.usuarioNome || 'Administrador', editadoEm: new Date().toISOString() }));
           feitos++;
         }
         fecharModal(w);
@@ -226,6 +271,37 @@
   }
 
   /* Recibo em PDF (mesmo padrão visual dos relatórios) */
+  /* Paga todas as diárias pendentes da pessoa no mês selecionado (cada uma continua separada no histórico) */
+  async function pagarPessoa(key) {
+    var ym = UI.servMes;
+    if (mesFechado(ym)) return toast('Esse mês está encerrado.');
+    var pend = doMes(ym).filter(function (a) { return chavePessoa(a) === key && !pagoEm(a); });
+    if (!pend.length) return toast('Não há diárias pendentes para esta pessoa.');
+    var total = pend.reduce(function (s, a) { return s + (+a.valor || 0); }, 0);
+    var w = abrirModal('<div class="mh">Pagar pendentes</div><div class="mbd"><p><b>' + esc(pend[0].nome) + '</b>: ' + pend.length + ' diária(s) pendente(s), total <b>' + brlAv(total) + '</b>.</p>' +
+      '<label class="small" style="display:block">Data do pagamento<input id="avPagData" type="date" value="' + C.hojeISO() + '" style="width:100%;margin-top:3px"></label>' +
+      '<p class="small muted">Cada dia continua no histórico. Só o que for pago entra no relatório.</p><div id="avErro" class="small" style="color:#b91c1c;min-height:16px"></div></div>' +
+      '<div class="mf"><button class="btn" data-av="cancelar">Cancelar</button><button class="btn pri" data-av="ok">Confirmar pagamento</button></div>');
+    w.querySelector('[data-av="cancelar"]').onclick = function () { fecharModal(w); };
+    w.querySelector('[data-av="ok"]').onclick = async function () {
+      if (salvando) return;
+      var dataPag = w.querySelector('#avPagData').value;
+      if (!dataPag) { w.querySelector('#avErro').textContent = 'Informe a data do pagamento.'; return; }
+      salvando = true; var feitos = 0;
+      try {
+        for (var i = 0; i < pend.length; i++) {
+          await Store.set('avulsos', pend[i].id, Object.assign({}, pend[i], { situacao: 'pago', dataPag: dataPag, por: S.usuarioNome || 'Administrador', editadoEm: new Date().toISOString() }));
+          feitos++;
+        }
+        fecharModal(w); toast(feitos + ' diária(s) paga(s): ' + brlAv(total) + '.');
+      } catch (e) {
+        if (feitos > 0) { fecharModal(w); toast(feitos + ' de ' + pend.length + ' foram pagas. Confira a lista.'); }
+        else if (e && e.message !== 'perm' && e.message !== 'ro' && e.message !== 'encerrado') toast('Não foi possível pagar. Tente de novo.');
+      }
+      finally { salvando = false; }
+    };
+  }
+
   async function excluir(id) {
     var a = todas().find(function (x) { return x.id === id; }); if (!a) return;
     if (mesFechado(a.comp)) return toast('Esse mês está encerrado. Só o administrador pode reabrir.');
@@ -275,6 +351,7 @@
     if (a === 'avulRecibo') return recibo(id);
     if (a === 'avulExcluir') return excluir(id);
     if (a === 'avulCopiar') return copiarWhatsApp();
+    if (a === 'avulPagarPessoa') return pagarPessoa(id);
   };
 
   /* Insere o bloco na aba Diaristas (sem criar menu novo) */
