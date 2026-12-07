@@ -73,9 +73,17 @@ def rodar(modo):
         check('Muitas tentativas' in F.inner_text('body'), modo + ': PIN certo fica bloqueado durante o bloqueio')
         ponte.sql("update esc_ponto_pins set bloqueado_ate = null, tentativas = 0 where funcionario_id=%s", (fid,))
 
-        A.goto(BASE + '#ponto'); A.wait_for_timeout(1500)
+        A.reload(); A.wait_for_timeout(1500)
         check(A.locator('text=PIN definido').count() >= 1, modo + ': admin vê "PIN definido"')
         check(A.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), modo + ': sem rolagem horizontal')
+        check(A.locator('text=1 dia trabalhado').count() >= 1, modo + ': funcionário mostra 1 dia trabalhado')
+        A.locator('details[data-det="%s"] summary' % fid).first.click(); A.wait_for_timeout(300)
+        corpo = A.inner_text('body')
+        check('Trabalhou' in corpo and 'entrada ' in corpo and 'saída ' in corpo, modo + ': dia a dia mostra Trabalhou com horários de entrada e saída')
+        check(A.locator('text=folga').count() >= 1, modo + ': resumo mostra folgas')
+        A.evaluate('render()'); A.wait_for_timeout(500)
+        check(A.locator('details[data-det="%s"][open]' % fid).count() == 1, modo + ': dia a dia continua aberto após redesenhar')
+        check(A.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), modo + ': dia a dia sem rolagem horizontal')
         check(not erros, modo + ': sem erro de página')
         b.close()
 

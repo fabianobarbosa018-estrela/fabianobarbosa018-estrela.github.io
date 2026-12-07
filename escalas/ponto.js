@@ -98,11 +98,94 @@
     finally { estado.carregando = false; }
     if (root.render) root.render();
   }
-  function porDia(f) {
-    const dias = {};
-    estado.marc.filter(m => m.f === f).forEach(m => { (dias[m.dia] = dias[m.dia] || []).push(m); });
-    return Object.keys(dias).sort().map(d => ({ dia: d, marcas: dias[d] }));
+  /* ---------- funcionário: dias trabalhados, horários, folgas e faltas ---------- */
+  const DIAS_SEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+  const abertos = new Set();
+  const pad2 = n => String(n).padStart(2, '0');
+  const hojeISO = () => { const d = new Date(); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); };
+  const hm = s => (+String(s).slice(0, 2)) * 60 + (+String(s).slice(3, 5));
+  const fmtHM = min => Math.floor(min / 60) + 'h' + pad2(min % 60) + 'min';
+  const temEscala = () => typeof C !== 'undefined' && C && typeof S !== 'undefined' && S;
+
+  /** Status de um dia: usa as marcações do ponto e, se existir, a escala lançada (folga/jornada). */
+  function resumoDia(f, dt, marcas, hoje) {
+    let escalaLancada = false, atrib = null, folga = false;
+    if (temEscala()) {
+      const e = S.escalas && S.escalas[C.inicioSemana(dt)];
+      escalaLancada = !!(e && e.atribuicoes);
+      atrib = escalaLancada ? (e.atribuicoes[f.id] || null) : null;
+      folga = !!(atrib && C.folgasDe(atrib)[C.diaSemana(dt)]);
+    }
+    let minutos = 0, inicio = null;
+    marcas.forEach(m => {
+      if (m.tipo === 'entrada') inicio = hm(m.hora);
+      else if (m.tipo === 'saida' && inicio != null) { minutos += hm(m.hora) - inicio; inicio = null; }
+    });
+    const semSaida = inicio != null;
+    const dia = { dt, marcas, folga, minutos, tipo: 'outro', label: '', cor: '#6b7280', texto: '' };
+    const horarios = marcas.map(m => (m.tipo === 'entrada' ? 'entrada ' : 'saída ') + m.hora).join(' · ');
+    if (marcas.length) {
+      dia.tipo = 'trab';
+      dia.label = folga ? 'Trabalhou (folga)' : 'Trabalhou';
+      dia.cor = folga ? OURO : PRI;
+      dia.texto = horarios + (minutos ? ' · ' + fmtHM(minutos) : '') + (semSaida ? ' · sem saída registrada' : '');
+    } else if (folga) {
+      dia.tipo = 'folga'; dia.label = 'Folga'; dia.cor = '#6b7280'; dia.texto = 'folga na escala';
+    } else if (atrib && dt < hoje) {
+      dia.tipo = 'falta'; dia.label = 'Falta'; dia.cor = '#b91c1c'; dia.texto = 'escalado para trabalhar, sem marcação';
+    } else if (atrib) {
+      dia.label = dt === hoje ? 'Hoje' : 'Escalado'; dia.texto = dt === hoje ? 'ainda sem marcação' : 'ainda não chegou';
+    } else if (dt <= hoje) {
+      dia.label = '—'; dia.texto = escalaLancada ? 'sem jornada para este funcionário' : 'escala desta semana não lançada';
+    }
+    return dia;
   }
+
+  /** Todos os dias do mês até hoje (ou o mês inteiro, se já passou), com contagens. */
+  function resumoMes(f) {
+    const mes = mesPonto(), hoje = hojeISO();
+    const ult = new Date(Date.UTC(+mes.slice(0, 4), +mes.slice(5, 7), 0)).getUTCDate();
+    const porData = {};
+    estado.marc.filter(m => m.f === f.id).forEach(m => { (porData[m.dia] = porData[m.dia] || []).push(m); });
+    const dias = [];
+    for (let n = 1; n <= ult; n++) {
+      const dt = mes + '-' + pad2(n);
+      if (dt > hoje) break;
+      dias.push(resumoDia(f, dt, porData[dt] || [], hoje));
+    }
+    return {
+      dias,
+      trab: dias.filter(d => d.tipo === 'trab').length,
+      folgas: dias.filter(d => d.tipo === 'folga').length,
+      faltas: dias.filter(d => d.tipo === 'falta').length,
+      minutos: dias.reduce((s, d) => s + d.minutos, 0),
+    };
+  }
+
+  function blocoMes(f, info) {
+    const chip = (t, c) => '<span style="background:#f3f4f6;color:' + (c || '#374151') + ';border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600">' + t + '</span>';
+    let h = '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">' +
+      chip(info.trab + (info.trab === 1 ? ' dia trabalhado' : ' dias trabalhados')) +
+      chip(info.minutos ? fmtHM(info.minutos) + ' trabalhadas' : '0h trabalhadas') +
+      chip(info.folgas + (info.folgas === 1 ? ' folga' : ' folgas')) +
+      chip(info.faltas + (info.faltas === 1 ? ' falta' : ' faltas'), info.faltas ? '#b91c1c' : null) + '</div>';
+    if (!info.dias.length) return h + '<p class="small muted" style="margin:8px 0 0">Este mês ainda não começou.</p>';
+    h += '<details data-det="' + esc(f.id) + '"' + (abertos.has(f.id) ? ' open' : '') + ' style="margin-top:8px;border-top:1px solid ' + BORDA + ';padding-top:6px">' +
+      '<summary style="cursor:pointer;font-weight:600;color:' + PRI + '">Dia a dia (' + info.dias.length + ' dias)</summary>';
+    h += info.dias.slice().reverse().map(d => {
+      const dd = d.dt.slice(8, 10) + '/' + d.dt.slice(5, 7);
+      const ds = DIAS_SEM[new Date(d.dt + 'T12:00:00').getDay()];
+      return '<div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid ' + BORDA + '">' +
+        '<b style="min-width:86px;font-size:13px">' + dd + ' <span class="small muted" style="font-weight:400">' + ds + '</span></b>' +
+        '<span style="min-width:120px;font-weight:700;font-size:13px;color:' + d.cor + '">' + esc(d.label) + '</span>' +
+        '<span class="small muted" style="flex:1;min-width:0">' + esc(d.texto) + '</span></div>';
+    }).join('');
+    return h + '</details>';
+  }
+  document.addEventListener('toggle', function (ev) {
+    const t = ev.target;
+    if (t && t.matches && t.matches('details[data-det]')) { t.open ? abertos.add(t.dataset.det) : abertos.delete(t.dataset.det); }
+  }, true);
   function vPonto() {
     if (!estado.mes || estado.mes !== mesPonto()) { carregar(); }
     const lista = funcionariosAtivos();
@@ -117,14 +200,12 @@
     if (estado.carregando && !estado.mes) h += '<p class="muted">Carregando marcações…</p>';
     h += lista.map(f => {
       const tem = estado.pins.indexOf(f.id) >= 0;
-      const dias = porDia(f.id);
+      const info = resumoMes(f);
       return '<div class="card mb" style="padding:12px;border:1px solid ' + BORDA + '">' +
         '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:150px"><b>' + esc(f.nome) + '</b> <span class="small muted">' + esc(f.funcao || '') + '</span></div>' +
         '<span style="border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;background:' + (tem ? '#e3f3ec' : '#fdf3dc') + ';color:' + (tem ? PRI : OURO) + '">' + (tem ? 'PIN definido' : 'Sem PIN') + '</span>' +
         '<button class="btn sm' + (tem ? '' : ' pri') + '" data-act="pontoDefinir" data-id="' + esc(f.id) + '" data-nome="' + esc(f.nome) + '">' + (tem ? 'Redefinir PIN' : 'Definir PIN') + '</button></div>' +
-        (dias.length ? '<div style="margin-top:8px;border-top:1px solid ' + BORDA + ';padding-top:6px">' + dias.map(d => '<div class="small" style="padding:3px 0"><b>' + esc(d.dia.slice(8, 10) + '/' + d.dia.slice(5, 7)) + '</b> · ' +
-          d.marcas.map(m => (m.tipo === 'entrada' ? 'entrada ' : 'saída ') + esc(m.hora)).join(' · ') + '</div>').join('') + '</div>'
-          : '<p class="small muted" style="margin:8px 0 0">Sem marcações neste mês.</p>') + '</div>';
+        blocoMes(f, info) + '</div>';
     }).join('');
     return h;
   }
