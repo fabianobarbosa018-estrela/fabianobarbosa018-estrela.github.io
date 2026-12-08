@@ -1,6 +1,7 @@
-# Ponto por PIN: administrador define PIN; funcionário bate na tela pública (#bater) sem login;
-# entrada/saída alternam; PIN errado não bate; 5 erros bloqueiam por 5 min; admin vê as marcações.
-# Banco LOCAL de teste, computador e iPhone (subprocessos).
+# Ponto v2 (Fase 1): tela de bater ponto sem lista de nomes; PIN pessoal de 8 dígitos identifica o funcionário;
+# batidas com rótulo (entrada, café, almoço, expediente); anti-duplicidade de 2 min; retorno automático em 5 s;
+# limite global de tentativas; administrador define PIN de 8 dígitos e vê as batidas com os nomes.
+# Banco LOCAL de teste (computador e iPhone, em subprocessos). Requer escalas/ servida em http://127.0.0.1:8765.
 import os, sys, subprocess
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from playwright.sync_api import sync_playwright
@@ -8,6 +9,7 @@ from ponte_local import Ponte, preparar_banco
 
 BASE = "http://127.0.0.1:8765/index.html"
 falhas, erros = [], []
+PIN = "12345678"
 
 
 def check(cond, msg):
@@ -19,6 +21,10 @@ def check(cond, msg):
 def teclar(P, pin):
     for d in pin:
         P.locator('[data-n="%s"]' % d).click()
+
+
+def sem_rolagem(P):
+    return P.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
 
 
 def rodar(modo):
@@ -33,65 +39,92 @@ def rodar(modo):
         ponte.instalar(A)
         A.goto(BASE); A.wait_for_selector('#fLogin'); A.fill('#loginSenha', 'admin-local-1'); A.click('#fLogin button[type=submit]'); A.wait_for_selector('#nav a')
         A.goto(BASE + '#ponto'); A.wait_for_timeout(1500)
-        check(A.locator('[data-act="pontoDefinir"]').count() >= 1, modo + ': admin vê a aba Ponto com os funcionários')
+
+        # Admin define PIN: 4 dígitos é recusado; 8 dígitos é aceito e não fica em texto puro
         A.locator('[data-act="pontoDefinir"][data-id="%s"]' % fid).first.click(); A.wait_for_selector('#pinNovo')
-        A.fill('#pinNovo', '12'); A.locator('#modals .mbg').last.locator('[data-av="ok"]').click(); A.wait_for_timeout(600)
-        check(ponte.sql("select count(*) from esc_ponto_pins where funcionario_id=%s", (fid,))[0][0] == 0, modo + ': PIN com 2 dígitos é recusado')
-        A.fill('#pinNovo', '1234'); A.locator('#modals .mbg').last.locator('[data-av="ok"]').click()
-        for _ in range(40):
-            if ponte.sql("select count(*) from esc_ponto_pins where funcionario_id=%s", (fid,))[0][0] == 1: break
-            A.wait_for_timeout(250)
-        check(ponte.sql("select count(*) from esc_ponto_pins where funcionario_id=%s", (fid,))[0][0] == 1, modo + ': PIN 1234 salvo')
-        check(ponte.sql("select hash <> '1234' from esc_ponto_pins where funcionario_id=%s", (fid,))[0][0] is True, modo + ': PIN não fica em texto puro no banco')
+        A.fill('#pinNovo', '1234'); A.locator('#modals .mbg').last.locator('[data-av="ok"]').click(); A.wait_for_timeout(600)
+        check(ponte.sql("select count(*) from esc_ponto_pins where funcionario_id=%s", (fid,))[0][0] == 0, modo + ': PIN com 4 dígitos é recusado')
+        A.fill('#pinNovo', PIN); A.locator('#modals .mbg').last.locator('[data-av="ok"]').click(); A.wait_for_timeout(600)
+        check(ponte.sql("select count(*) from esc_ponto_pins where funcionario_id=%s", (fid,))[0][0] == 1, modo + ': PIN de 8 dígitos salvo')
+        check(ponte.sql("select hash <> %s from esc_ponto_pins where funcionario_id=%s", (PIN, fid))[0][0] is True, modo + ': PIN não fica em texto puro no banco')
 
         F = b.new_context(viewport={'width': tam[0], 'height': tam[1]}, is_mobile=tam[2], has_touch=tam[2]).new_page()
-        F.on('pageerror', lambda e: erros.append(modo + ' ponto: ' + str(e)))
+        F.on('pageerror', lambda e: erros.append(modo + ' tela: ' + str(e)))
         ponte.instalar(F)
-        F.goto(BASE + '#bater'); F.wait_for_selector('[data-pf]', timeout=15000)
-        check(F.locator('[data-pf]').count() >= 1, modo + ': tela de bater ponto lista o funcionário sem login')
-        F.locator('[data-pf="%s"]' % fid).click(); F.wait_for_selector('[data-n]')
-        teclar(F, '9999'); F.wait_for_timeout(900)
-        check('incorreto' in F.inner_text('body'), modo + ': PIN errado não bate o ponto')
-        check(ponte.sql("select count(*) from esc_ponto_marcacoes where funcionario_id=%s", (fid,))[0][0] == 0, modo + ': nenhuma marcação com PIN errado')
-        for _ in range(4): F.locator('[data-apagar]').click()
-        teclar(F, '1234'); F.wait_for_timeout(1200)
-        check('Entrada registrada' in F.inner_text('body'), modo + ': PIN certo registra entrada')
-        F.locator('#pNovo').click(); F.wait_for_selector('[data-pf]')
-        F.locator('[data-pf="%s"]' % fid).click(); F.wait_for_selector('[data-n]')
-        teclar(F, '1234'); F.wait_for_timeout(1200)
-        check('Saída registrada' in F.inner_text('body'), modo + ': segunda marcação do dia registra saída')
-        tipos = [r[0] for r in ponte.sql("select tipo from esc_ponto_marcacoes where funcionario_id=%s order by registrado_em", (fid,))]
-        check(tipos == ['entrada', 'saida'], modo + ': entrada e saída alternam no servidor (%s)' % (tipos,))
 
-        F.locator('#pNovo').click(); F.wait_for_selector('[data-pf]')
-        F.locator('[data-pf="%s"]' % fid).click(); F.wait_for_selector('[data-n]')
-        for _ in range(5):
-            teclar(F, '0000'); F.wait_for_timeout(500)
-            for _k in range(4): F.locator('[data-apagar]').click()
-        check(ponte.sql("select bloqueado_ate is not null from esc_ponto_pins where funcionario_id=%s", (fid,))[0][0] is True, modo + ': 5 erros gravam bloqueio no servidor')
-        teclar(F, '1234'); F.wait_for_timeout(800)
-        check('Muitas tentativas' in F.inner_text('body'), modo + ': PIN certo fica bloqueado durante o bloqueio')
-        ponte.sql("update esc_ponto_pins set bloqueado_ate = null, tentativas = 0 where funcionario_id=%s", (fid,))
+        # Tela inicial: sem lista de nomes, com logo, data, relógio e teclado
+        F.goto(BASE + '#bater'); F.wait_for_selector('.k-teclado', timeout=15000)
+        corpo = F.inner_text('body')
+        check(F.locator('[data-pf]').count() == 0 and 'Ana' not in corpo, modo + ': tela inicial não mostra lista de nomes')
+        check('Hotel Fazenda Oásis' in corpo and F.locator('img.k-logo').count() == 1, modo + ': tela inicial mostra nome e logo do hotel')
+        check(F.locator('#kHora').inner_text().count(':') == 2 and F.locator('#kData').inner_text().strip() != '', modo + ': relógio e data ao vivo')
+        check(F.locator('.k-dot').count() == 8 and F.locator('.k-dot.on').count() == 0, modo + ': 8 posições de PIN, todas ocultas no início')
+        check(sem_rolagem(F), modo + ': tela inicial sem rolagem horizontal')
 
+        # PIN errado: identifica sozinho ao completar 8 e mostra aviso
+        teclar(F, '99999999'); F.wait_for_timeout(900)
+        check('incorreto' in F.inner_text('body'), modo + ': PIN errado é recusado')
+        check(ponte.sql("select count(*) from esc_ponto_marcacoes where funcionario_id=%s", (fid,))[0][0] == 0, modo + ': nenhuma batida com PIN errado')
+
+        # PIN certo: abre a tela do funcionário, sem precisar de botão
+        teclar(F, PIN); F.wait_for_selector('[data-rot="entrada"]', timeout=10000)
+        check('Total trabalhado hoje' in F.inner_text('body'), modo + ': PIN certo abre a tela individual')
+        check(F.locator('.k-proxima').count() == 1 and 'Entrada' in F.locator('.k-proxima').inner_text(), modo + ': próxima batida (Entrada) destacada')
+        F.locator('[data-rot="entrada"]').click(); F.wait_for_selector('text=Ponto registrado', timeout=10000)
+        check(ponte.sql("select rotulo||'/'||tipo from esc_ponto_marcacoes where funcionario_id=%s order by id", (fid,))[0][0] == 'entrada/entrada', modo + ': batida Entrada gravada com rótulo e tipo')
+        check(F.locator('text=Imprimir comprovante').count() == 1, modo + ': confirmação com comprovante')
+
+        # Volta sozinha em 5 s para a tela inicial
+        F.wait_for_selector('.k-teclado', timeout=8000)
+        check('Digite seu PIN' in F.inner_text('body'), modo + ': volta automaticamente à tela inicial')
+
+        # Duplicidade acidental: mesma batida em até 2 minutos é recusada
+        teclar(F, PIN); F.wait_for_selector('[data-rot="entrada"]', timeout=10000)
+        F.locator('[data-rot="entrada"]').click(); F.wait_for_timeout(900)
+        check('Você já registrou' in F.inner_text('body'), modo + ': repetir a mesma batida em 2 min é recusado')
+        check(ponte.sql("select count(*) from esc_ponto_marcacoes where funcionario_id=%s", (fid,))[0][0] == 1, modo + ': duplicada não grava nada')
+
+        # Outras batidas: pode registrar fora da ordem prevista (aqui: café antes do almoço)
+        F.locator('[data-rot="cafe_saida"]').click(); F.wait_for_selector('text=Ponto registrado', timeout=10000)
+        check(ponte.sql("select rotulo||'/'||tipo from esc_ponto_marcacoes where funcionario_id=%s order by id desc limit 1", (fid,))[0][0] == 'cafe_saida/saida', modo + ': saída para o café gravada como saída')
+        F.wait_for_selector('.k-teclado', timeout=8000)
+
+        # Tela individual mostra histórico e total
+        teclar(F, PIN); F.wait_for_selector('[data-rot="entrada"]', timeout=10000)
+        check(F.locator('.k-lin').count() == 2, modo + ': histórico do dia mostra as duas batidas')
+        check(F.locator('.k-feito').count() == 2, modo + ': batidas feitas aparecem marcadas')
+        F.locator('#kSair').click(); F.wait_for_selector('.k-teclado')
+
+        # Limite global: muitas tentativas erradas no sistema bloqueiam a identificação para todos
+        ponte.sql("insert into esc_ponto_tentativas (ok) select false from generate_series(1, 25)")
+        teclar(F, PIN); F.wait_for_timeout(1000)
+        check('Muitas tentativas' in F.inner_text('body'), modo + ': limite global bloqueia a identificação')
+        ponte.sql("delete from esc_ponto_tentativas")
+        F.goto(BASE + '#bater'); F.wait_for_selector('.k-teclado', timeout=15000)
+
+        # Administrador: espelho mostra as batidas com o nome de cada uma
+        A.evaluate('render()'); A.wait_for_timeout(300)
         A.reload(); A.wait_for_timeout(1500)
-        check(A.locator('text=PIN definido').count() >= 1, modo + ': admin vê "PIN definido"')
-        check(A.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), modo + ': sem rolagem horizontal')
-        check(A.locator('text=1 dia trabalhado').count() >= 1, modo + ': funcionário mostra 1 dia trabalhado')
         A.locator('details[data-det="%s"] summary' % fid).first.click(); A.wait_for_timeout(300)
-        corpo = A.inner_text('body')
-        check('Trabalhou' in corpo and 'entrada ' in corpo and 'saída ' in corpo, modo + ': dia a dia mostra Trabalhou com horários de entrada e saída')
-        check(A.locator('text=folga').count() >= 1, modo + ': resumo mostra folgas')
-        A.evaluate('render()'); A.wait_for_timeout(500)
-        check(A.locator('details[data-det="%s"][open]' % fid).count() == 1, modo + ': dia a dia continua aberto após redesenhar')
-        check(A.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), modo + ': dia a dia sem rolagem horizontal')
+        corpo_adm = A.inner_text('body')
+        check('Entrada' in corpo_adm and 'Saída para o café' in corpo_adm, modo + ': espelho mostra os nomes das batidas')
+        check(sem_rolagem(A), modo + ': aba Ponto sem rolagem horizontal')
         check(not erros, modo + ': sem erro de página')
         b.close()
 
 
 if __name__ == '__main__':
-    if len(sys.argv) > 1:
+    if len(sys.argv) == 2 and sys.argv[1] in ('computador', 'iPhone'):
         rodar(sys.argv[1])
-    else:
-        for m in ('computador', 'iPhone'):
-            subprocess.run([sys.executable, __file__, m], check=False)
-        print('\nFALHAS_FINAIS', len(falhas), 'ERROS_FINAIS', len(erros))
+        print('\nFALHAS_UM', len(falhas), 'ERROS_UM', len(erros), flush=True)
+        sys.exit(1 if falhas or erros else 0)
+    # cada tamanho roda em outro processo: o banco de teste é recriado do zero a cada um
+    total_f = 0
+    for m in ('computador', 'iPhone'):
+        r = subprocess.run([sys.executable, os.path.abspath(__file__), m], capture_output=True, text=True)
+        print(r.stdout, end='', flush=True)
+        if r.stderr.strip():
+            print(r.stderr[-1500:], flush=True)
+        total_f += 1 if r.returncode else 0
+    print('\nTAMANHOS_COM_FALHA', total_f, flush=True)
+    sys.exit(1 if total_f else 0)

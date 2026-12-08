@@ -15,7 +15,10 @@
     SEM_CONEXAO: 'Sem conexão com o sistema. Tente de novo em instantes.',
     SESSAO_INVALIDA: 'Sua sessão de administrador expirou. Entre de novo.',
     SEM_PERMISSAO: 'Só o administrador pode fazer isso.',
-    PIN_INVALIDO_DEF: 'O PIN precisa ter de 4 a 6 números.',
+    PIN_INVALIDO_DEF: 'O PIN precisa ter 8 números.',
+    PIN_EM_USO: 'Este PIN já é usado por outro funcionário. Escolha outro.',
+    MUITAS_TENTATIVAS: 'Muitas tentativas seguidas no sistema. Aguarde 5 minutos e tente de novo.',
+    ROTULO_INVALIDO: 'Marcação inválida. Atualize a tela e tente de novo.',
     FUNCIONARIO_INVALIDO: 'Funcionário não encontrado.',
   };
   const msgErro = e => MSG[e && (e.code || e.message)] || ('Algo deu errado: ' + ((e && (e.message || e.code)) || 'tente de novo') + '.');
@@ -27,63 +30,170 @@
     return Promise.reject(Object.assign(new Error('SEM_CONEXAO'), { code: 'SEM_CONEXAO' }));
   }
 
-  /* ---------------- tela pública: bater ponto ---------------- */
+  /* ---------------- tela pública: bater ponto (Fase 1) ---------------- */
+  const ROTULOS = [
+    { k: 'entrada', t: 'Entrada' },
+    { k: 'cafe_saida', t: 'Saída para o café' },
+    { k: 'cafe_volta', t: 'Retorno do café' },
+    { k: 'almoco_saida', t: 'Saída para o almoço' },
+    { k: 'almoco_volta', t: 'Retorno do almoço' },
+    { k: 'expediente_saida', t: 'Saída do expediente' },
+  ];
+  const rotuloDe = k => (ROTULOS.find(r => r.k === k) || {}).t || 'Marcação';
+  const hmMin = x => (+String(x).slice(0, 2)) * 60 + (+String(x).slice(3, 5));
+  function totalMin(marcas) {
+    let t = 0, ini = null;
+    marcas.forEach(m => {
+      if (m.tipo === 'entrada') ini = hmMin(m.hora);
+      else if (m.tipo === 'saida' && ini != null) { t += hmMin(m.hora) - ini; ini = null; }
+    });
+    return t;
+  }
+  let kRelogio = null, kOcioso = null, kVolta = null, kCont = null;
+  function parar() { clearInterval(kRelogio); clearInterval(kCont); clearTimeout(kOcioso); clearTimeout(kVolta); }
+  function atualizarRelogio() {
+    const d = new Date();
+    const el1 = document.getElementById('kData'), el2 = document.getElementById('kHora');
+    if (el1) el1.textContent = d.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+    if (el2) el2.textContent = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  }
+  function iniciarRelogio() { atualizarRelogio(); kRelogio = setInterval(atualizarRelogio, 1000); }
+  function cabecalho() {
+    return '<header class="k-head"><img src="logo.png" alt="Hotel Fazenda Oásis" class="k-logo">' +
+      '<div class="k-hotel">Hotel Fazenda Oásis</div><div class="k-data" id="kData"></div><div class="k-hora" id="kHora"></div></header>';
+  }
+  function estiloKiosk() {
+    if (document.getElementById('kioskCss')) return;
+    const st = document.createElement('style'); st.id = 'kioskCss';
+    st.textContent = '.k-wrap{max-width:560px;margin:0 auto;padding:16px 16px 24px;color:#0f172a}' +
+      '.k-head{text-align:center;margin-bottom:8px}.k-logo{height:72px;max-width:100%;object-fit:contain}' +
+      '.k-hotel{font-weight:800;font-size:22px;color:#0f4c5c;margin-top:4px}.k-data{color:#475569;text-transform:capitalize;margin-top:4px}' +
+      '.k-hora{font-size:44px;font-weight:800;letter-spacing:1px;font-variant-numeric:tabular-nums}' +
+      '.k-pin{display:flex;gap:12px;justify-content:center;margin:14px 0 6px;min-height:22px}' +
+      '.k-dot{width:16px;height:16px;border-radius:50%;border:2px solid #0f4c5c}.k-dot.on{background:#0f4c5c}' +
+      '.k-aviso{min-height:24px;color:#b91c1c;text-align:center;font-weight:600;margin:6px 0}' +
+      '.k-teclado{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;max-width:420px;margin:0 auto}' +
+      '.k-tecla{min-height:84px;border-radius:18px;border:1px solid #d7dee3;background:#fff;font-size:30px;font-weight:700;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.06);-webkit-tap-highlight-color:transparent}' +
+      '.k-tecla:disabled{opacity:.45}.k-tecla:active{transform:scale(.97)}' +
+      '.k-sec{background:#f1f5f7;color:#334155;font-size:20px}.k-ok{background:#0f4c5c;color:#fff;border-color:#0f4c5c}' +
+      '.k-rod{color:#64748b;text-align:center;font-size:14px}' +
+      '.k-nome{font-size:28px;font-weight:800;text-align:center;margin:10px 0 14px}' +
+      '.k-botoes{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}' +
+      '.k-batida{min-height:96px;border-radius:18px;border:2px solid #d7dee3;background:#fff;padding:12px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:4px;font-size:18px;font-weight:700;cursor:pointer;color:#0f172a;-webkit-tap-highlight-color:transparent}' +
+      '.k-bh{font-size:14px;font-weight:600;color:#64748b;min-height:18px}' +
+      '.k-batida.k-feito{background:#e3f3ec;border-color:#9fd3bd}.k-batida.k-feito .k-bh{color:#0f4c5c}' +
+      '.k-batida.k-proxima{border-color:#8a6414;box-shadow:0 0 0 3px #f5e7c3;background:#fffbf0}.k-batida.k-proxima .k-bh{color:#8a6414;font-weight:800}' +
+      '.k-batida:disabled{opacity:.5}' +
+      '.k-hist{margin-top:16px;background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:12px 14px}' +
+      '.k-lin{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid #eef2f4;font-size:16px}.k-lin:last-child{border-bottom:0}' +
+      '.k-total{text-align:center;margin:14px 0;font-size:18px}' +
+      '.k-sair{width:100%;min-height:60px;margin-top:6px;border-radius:16px;font-size:18px;font-weight:700;border:1px solid #d7dee3;background:#f1f5f7;cursor:pointer}' +
+      '.k-sucesso{text-align:center;background:#fff;border-radius:22px;padding:28px 18px;border:1px solid #e5e7eb}' +
+      '.k-check{width:84px;height:84px;border-radius:50%;background:#e3f3ec;color:#0f4c5c;font-size:46px;line-height:84px;margin:0 auto}' +
+      '.k-marca{font-size:22px;font-weight:800;color:#0f4c5c;margin:6px 0}.k-grande{font-size:56px;font-weight:800;margin:6px 0;font-variant-numeric:tabular-nums}' +
+      '.so-impressao{display:none}' +
+      '@media print{body *{visibility:hidden}.so-impressao,.so-impressao *{visibility:visible}.so-impressao{display:block;position:absolute;left:0;top:0;width:100%;padding:20px;font-size:16px}}';
+    document.head.appendChild(st);
+  }
   function montarPublico(html) {
+    estiloKiosk();
     document.body.className = 'cad-pub';
-    document.body.innerHTML = '<div id="app" hidden></div><div id="side" hidden></div><main class="cad-main" style="max-width:520px;margin:0 auto;padding:16px">' + html + '</main>';
+    document.body.innerHTML = '<div id="app" hidden></div><div id="side" hidden></div><main class="cad-main" style="padding:0">' + html + '</main>';
   }
-  async function publico() { telaLista(); }
-  async function telaLista() {
-    montarPublico('<div class="card" style="text-align:center"><h1 style="margin:4px 0 6px">Bater ponto</h1><p class="muted" style="margin:0 0 12px">Toque no seu nome e digite o seu PIN.</p><div id="pLista"><p class="muted">Carregando…</p></div></div>');
-    let lista;
-    try { lista = (await rpc('ponto_funcionarios', {}, true)) || []; }
-    catch (e) { document.getElementById('pLista').innerHTML = '<p style="color:#b91c1c">' + esc(msgErro(e)) + '</p><button class="btn pri" id="pTentar">Tentar de novo</button>'; document.getElementById('pTentar').onclick = telaLista; return; }
-    if (!lista.length) { document.getElementById('pLista').innerHTML = '<p class="muted">Nenhum funcionário com PIN cadastrado ainda. Procure o administrador.</p>'; return; }
-    document.getElementById('pLista').innerHTML = '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px">' +
-      lista.map(f => '<button class="btn" data-pf="' + esc(f.id) + '" data-nome="' + esc(f.nome) + '" style="padding:16px 10px;font-weight:700;font-size:16px;min-height:64px">' + esc(f.nome) + '</button>').join('') + '</div>';
-    document.querySelectorAll('[data-pf]').forEach(b => b.onclick = () => telaPin(b.dataset.pf, b.dataset.nome));
-  }
-  function telaPin(id, nome) {
-    let pin = '', enviando = false;
-    const desenha = (aviso) => {
-      montarPublico('<div class="card" style="text-align:center"><p class="muted" style="margin:0">' + esc(nome) + '</p><h2 style="margin:4px 0 12px">Digite seu PIN</h2>' +
-        '<div id="pBolinhas" style="font-size:28px;letter-spacing:10px;min-height:36px">' + '•'.repeat(pin.length) + '</div>' +
-        '<div id="pAviso" style="min-height:22px;color:#b91c1c;margin:6px 0">' + esc(aviso || '') + '</div>' +
-        '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:300px;margin:8px auto">' +
-        [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => '<button class="btn" data-n="' + n + '" style="font-size:22px;padding:14px 0">' + n + '</button>').join('') +
-        '<button class="btn" data-apagar style="padding:14px 0">⌫</button><button class="btn" data-n="0" style="font-size:22px;padding:14px 0">0</button><button class="btn" data-voltar style="padding:14px 0">Voltar</button></div>' +
-        '<button class="btn pri" id="pOk" style="margin-top:12px;min-height:52px;width:100%;max-width:300px" ' + (pin.length < 4 ? 'disabled' : '') + '>Bater ponto</button></div>');
-      // PIN de 4 dígitos: ao digitar o 4º número, bate o ponto sozinho (sem precisar tocar em 'Bater ponto')
-      document.querySelectorAll('[data-n]').forEach(b => b.onclick = () => {
-        if (enviando || pin.length >= 6) return;
-        pin += b.dataset.n;
-        if (pin.length === 4) { enviando = true; confirmar(id, nome, pin, (aviso) => { enviando = false; desenha(aviso); }); return; }
-        desenha();
-      });
-      document.querySelector('[data-apagar]').onclick = () => { pin = pin.slice(0, -1); desenha(); };
-      document.querySelector('[data-voltar]').onclick = () => telaLista();
-      document.getElementById('pOk').onclick = () => confirmar(id, nome, pin, desenha);
+  const msgPin = r => MSG[r && r.erro] || MSG.PIN_INVALIDO;
+  async function publico() { telaInicial(); }
+
+  /* Teclado: digite o PIN pessoal (8 dígitos). Ao completar 8, identifica sozinho. PINs antigos (4 a 7) usam o botão Entrar. */
+  function telaInicial(aviso) {
+    parar();
+    let pin = '', ocupado = false;
+    montarPublico('<div class="k-wrap">' + cabecalho() +
+      '<div class="k-pin" id="kPin"></div><div id="kAviso" class="k-aviso">' + esc(aviso || '') + '</div>' +
+      '<div class="k-teclado">' + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => '<button class="k-tecla" data-n="' + n + '">' + n + '</button>').join('') +
+      '<button class="k-tecla k-sec" data-apagar aria-label="Apagar">⌫</button><button class="k-tecla" data-n="0">0</button>' +
+      '<button class="k-tecla k-ok" id="kEntrar" disabled>Entrar</button></div>' +
+      '<p class="k-rod" style="margin-top:14px">Digite seu PIN pessoal de 8 dígitos.</p></div>');
+    iniciarRelogio();
+    const pintar = () => {
+      document.getElementById('kPin').innerHTML = Array.from({ length: 8 }, (_, i) => '<span class="k-dot' + (i < pin.length ? ' on' : '') + '"></span>').join('');
+      document.getElementById('kEntrar').disabled = ocupado || pin.length < 4;
     };
-    desenha();
+    async function identificar() {
+      ocupado = true; pintar();
+      try {
+        const r = await rpc('ponto_identificar', { p_pin: pin }, true);
+        if (r && r.ok) return telaFuncionario(r, pin);
+        return telaInicial(msgPin(r));
+      } catch (e) { return telaInicial(msgErro(e)); }
+    }
+    document.querySelectorAll('[data-n]').forEach(b => b.onclick = () => {
+      if (ocupado || pin.length >= 8) return;
+      pin += b.dataset.n; pintar();
+      if (pin.length === 8) identificar();
+    });
+    document.querySelector('[data-apagar]').onclick = () => { if (!ocupado) { pin = pin.slice(0, -1); pintar(); } };
+    document.getElementById('kEntrar').onclick = () => { if (!ocupado && pin.length >= 4) identificar(); };
+    pintar();
   }
-  async function confirmar(id, nome, pin, desenha) {
-    try {
-      const r = await rpc('ponto_bater', { p_funcionario: id, p_pin: pin }, true);
-      if (r && r.ok) return telaOk(r);
-      const erro = r && r.erro;
-      if (erro === 'BLOQUEADO') return desenha(MSG.BLOQUEADO + (r.ate || 'mais tarde') + '.');
-      if (erro === 'SEM_PIN') return desenha(MSG.SEM_PIN);
-      return desenha(MSG.PIN_INVALIDO);
-    } catch (e) { desenha(msgErro(e)); }
+
+  /* Tela individual: nome, batidas do dia (próxima destacada, sem bloquear as outras), total e histórico */
+  function telaFuncionario(dados, pin) {
+    parar();
+    let ocupado = false;
+    const marcas = dados.marcas || [];
+    const feitos = new Set(marcas.filter(m => m.r).map(m => m.r));
+    const proxima = ROTULOS.find(r => !feitos.has(r.k));
+    montarPublico('<div class="k-wrap">' + cabecalho() +
+      '<div class="k-nome">' + esc(dados.nome) + '</div>' +
+      '<div class="k-botoes">' + ROTULOS.map(r => {
+        const reg = marcas.find(m => m.r === r.k);
+        const cls = reg ? 'k-feito' : (proxima && proxima.k === r.k ? 'k-proxima' : '');
+        const sub = reg ? reg.hora + ' ✓' : (proxima && proxima.k === r.k ? 'Próxima' : '');
+        return '<button class="k-batida ' + cls + '" data-rot="' + r.k + '"><span>' + esc(r.t) + '</span><span class="k-bh">' + esc(sub) + '</span></button>';
+      }).join('') + '</div>' +
+      '<div class="k-hist"><b>Marcações de hoje</b>' + (marcas.length
+        ? marcas.map(m => '<div class="k-lin"><span>' + esc(m.r ? rotuloDe(m.r) : (m.tipo === 'entrada' ? 'Entrada' : 'Saída')) + '</span><b>' + esc(m.hora) + '</b></div>').join('')
+        : '<p class="k-rod">Nenhuma marcação hoje.</p>') + '</div>' +
+      '<div class="k-total">Total trabalhado hoje: <b>' + fmtHM(totalMin(marcas)) + '</b></div>' +
+      '<button class="k-sair" id="kSair">Sair</button><div id="kAviso" class="k-aviso"></div></div>');
+    iniciarRelogio();
+    const reiniciarOcioso = () => { clearTimeout(kOcioso); kOcioso = setTimeout(() => telaInicial(), 60000); };
+    reiniciarOcioso();
+    document.querySelector('.k-wrap').addEventListener('pointerdown', reiniciarOcioso);
+    document.getElementById('kSair').onclick = () => telaInicial();
+    const aviso = t => { const el = document.getElementById('kAviso'); if (el) el.textContent = t || ''; };
+    document.querySelectorAll('[data-rot]').forEach(b => b.onclick = async () => {
+      if (ocupado) return;
+      ocupado = true; document.querySelectorAll('[data-rot]').forEach(x => x.disabled = true);
+      try {
+        const r = await rpc('ponto_registrar', { p_pin: pin, p_rotulo: b.dataset.rot }, true);
+        if (r && r.ok) return telaOk(r, dados.nome);
+        if (r && r.erro === 'DUPLICADO') {
+          ocupado = false; document.querySelectorAll('[data-rot]').forEach(x => x.disabled = false);
+          return aviso('Você já registrou "' + rotuloDe(r.rotulo) + '" às ' + r.hora + '. Aguarde 2 minutos para repetir.');
+        }
+        if (r && r.erro && r.erro !== 'PIN_INVALIDO') { ocupado = false; return aviso(msgPin(r)); }
+        return telaInicial(msgPin(r));
+      } catch (e) { ocupado = false; document.querySelectorAll('[data-rot]').forEach(x => x.disabled = false); aviso(msgErro(e)); }
+    });
   }
-  function telaOk(r) {
-    const entrada = r.tipo === 'entrada';
-    montarPublico('<div class="card" style="text-align:center;padding:28px 16px"><div style="font-size:54px">' + (entrada ? '✅' : '👋') + '</div>' +
-      '<h2 style="margin:6px 0">' + (entrada ? 'Entrada registrada' : 'Saída registrada') + '</h2>' +
-      '<p style="font-size:18px;margin:4px 0"><b>' + esc(r.nome || '') + '</b></p><p style="font-size:30px;font-weight:800;margin:8px 0;color:' + PRI + '">' + esc(r.hora) + '</p><p class="muted">' + esc(r.data) + '</p>' +
-      '<button class="btn pri" id="pNovo" style="margin-top:10px;min-height:48px">Concluir</button></div>');
-    const t = setTimeout(() => telaLista(), 6000);
-    document.getElementById('pNovo').onclick = () => { clearTimeout(t); telaLista(); };
+
+  /* Confirmação: tipo, data e hora, comprovante para impressão e volta automática em 5 segundos */
+  function telaOk(r, nome) {
+    parar();
+    montarPublico('<div class="k-wrap">' + cabecalho() +
+      '<div class="k-sucesso"><div class="k-check">✓</div><h2 style="margin:6px 0">Ponto registrado</h2>' +
+      '<p class="k-marca">' + esc(rotuloDe(r.rotulo)) + '</p>' +
+      '<p class="k-grande">' + esc(r.hora) + '</p><p style="margin:4px 0"><b>' + esc(nome) + '</b> · ' + esc(r.data) + '</p>' +
+      '<button class="k-tecla k-ok" id="kImp" style="min-height:60px;font-size:18px;margin-top:10px;width:100%;max-width:340px">Imprimir comprovante</button>' +
+      '<p class="k-rod" id="kCont" style="margin-top:12px">Voltando em 5 segundos…</p></div>' +
+      '<div class="so-impressao"><h3>Hotel Fazenda Oásis</h3><p>Comprovante de registro de ponto</p><p><b>' + esc(nome) + '</b></p>' +
+      '<p>' + esc(rotuloDe(r.rotulo)) + '</p><p>' + esc(r.data) + ' às ' + esc(r.hora) + '</p></div></div>');
+    iniciarRelogio();
+    document.getElementById('kImp').onclick = () => { try { window.print(); } catch (e) {} };
+    let s = 5;
+    kCont = setInterval(() => { s--; const el = document.getElementById('kCont'); if (el && s > 0) el.textContent = 'Voltando em ' + s + ' segundos…'; }, 1000);
+    kVolta = setTimeout(() => telaInicial(), 5000);
   }
 
   /* ---------------- administrador: aba Ponto ---------------- */
@@ -133,7 +243,7 @@
     });
     const semSaida = inicio != null;
     const dia = { dt, marcas, folga, minutos, tipo: 'outro', label: '', cor: '#6b7280', texto: '', carga: null, saldo: null,
-      batidas: marcas.map((m, i) => (Math.floor(i / 2) + 1) + 'º ' + (m.tipo === 'entrada' ? 'entrada' : 'saída') + ' ' + m.hora).join(' · ') };
+      batidas: marcas.map((m, i) => (m.r ? rotuloDe(m.r) : (Math.floor(i / 2) + 1) + 'º ' + (m.tipo === 'entrada' ? 'entrada' : 'saída')) + ' ' + m.hora).join(' · ') };
     if (marcas.length) {
       dia.tipo = 'trab';
       dia.label = folga ? 'Trabalhou (folga)' : 'Trabalhou';
@@ -252,14 +362,14 @@
     }).join('');
   }
   function definirPin(id, nome) {
-    const w = abrirModal('<div class="mh">PIN de ' + esc(nome) + '</div><div class="mbd"><p class="small muted">De 4 a 6 números. O funcionário usa este PIN para bater o ponto. Anote e entregue em particular.</p>' +
-      '<label class="small" style="display:block">Novo PIN<input id="pinNovo" type="password" inputmode="numeric" autocomplete="off" maxlength="6" style="width:100%;margin-top:3px;font-size:20px;letter-spacing:6px"></label>' +
+    const w = abrirModal('<div class="mh">PIN de ' + esc(nome) + '</div><div class="mbd"><p class="small muted">8 números. O funcionário usa este PIN para bater o ponto. Anote e entregue em particular.</p>' +
+      '<label class="small" style="display:block">Novo PIN<input id="pinNovo" type="password" inputmode="numeric" autocomplete="off" maxlength="8" style="width:100%;margin-top:3px;font-size:20px;letter-spacing:6px"></label>' +
       '<div id="pinErro" class="small" style="color:#b91c1c;min-height:16px"></div></div>' +
       '<div class="mf"><button class="btn" data-av="cancelar">Cancelar</button><button class="btn pri" data-av="ok">Salvar PIN</button></div>');
     w.querySelector('[data-av="cancelar"]').onclick = () => fecharModal(w);
     w.querySelector('[data-av="ok"]').onclick = async () => {
       const pin = (w.querySelector('#pinNovo').value || '').trim();
-      if (!/^[0-9]{4,6}$/.test(pin)) { w.querySelector('#pinErro').textContent = MSG.PIN_INVALIDO_DEF; return; }
+      if (!/^[0-9]{8}$/.test(pin)) { w.querySelector('#pinErro').textContent = MSG.PIN_INVALIDO_DEF; return; }
       try {
         await rpc('ponto_definir_pin', { p_funcionario: id, p_pin: pin });
         fecharModal(w); toast('PIN de ' + nome + ' salvo.');
