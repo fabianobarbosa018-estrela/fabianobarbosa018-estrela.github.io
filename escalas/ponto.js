@@ -107,7 +107,11 @@
   const fmtHM = min => Math.floor(min / 60) + 'h' + pad2(min % 60) + 'min';
   const temEscala = () => typeof C !== 'undefined' && C && typeof S !== 'undefined' && S;
 
-  /** Status de um dia: usa as marcações do ponto e, se existir, a escala lançada (folga/jornada). */
+  /** Carga diária padrão (09:00). Conferir por funcionário quando houver jornada específica. */
+  const CARGA = 9 * 60;
+  const fmtSaldo = n => (n < 0 ? '-' : '+') + fmtHM(Math.abs(n));
+
+  /** Status de um dia: usa as batidas do ponto e, se existir, a escala lançada (folga/jornada). */
   function resumoDia(f, dt, marcas, hoje) {
     let escalaLancada = false, atrib = null, folga = false;
     if (temEscala()) {
@@ -122,21 +126,25 @@
       else if (m.tipo === 'saida' && inicio != null) { minutos += hm(m.hora) - inicio; inicio = null; }
     });
     const semSaida = inicio != null;
-    const dia = { dt, marcas, folga, minutos, tipo: 'outro', label: '', cor: '#6b7280', texto: '' };
-    const horarios = marcas.map(m => (m.tipo === 'entrada' ? 'entrada ' : 'saída ') + m.hora).join(' · ');
+    const dia = { dt, marcas, folga, minutos, tipo: 'outro', label: '', cor: '#6b7280', texto: '', carga: null, saldo: null,
+      batidas: marcas.map((m, i) => (Math.floor(i / 2) + 1) + 'º ' + (m.tipo === 'entrada' ? 'entrada' : 'saída') + ' ' + m.hora).join(' · ') };
     if (marcas.length) {
       dia.tipo = 'trab';
       dia.label = folga ? 'Trabalhou (folga)' : 'Trabalhou';
       dia.cor = folga ? OURO : PRI;
-      dia.texto = horarios + (minutos ? ' · ' + fmtHM(minutos) : '') + (semSaida ? ' · sem saída registrada' : '');
+      dia.texto = semSaida ? 'sem saída registrada' : '';
     } else if (folga) {
-      dia.tipo = 'folga'; dia.label = 'Folga'; dia.cor = '#6b7280'; dia.texto = 'folga na escala';
+      dia.tipo = 'folga'; dia.label = 'Folga'; dia.texto = 'folga na escala';
     } else if (atrib && dt < hoje) {
-      dia.tipo = 'falta'; dia.label = 'Falta'; dia.cor = '#b91c1c'; dia.texto = 'escalado para trabalhar, sem marcação';
+      dia.tipo = 'falta'; dia.label = 'Falta'; dia.cor = '#b91c1c'; dia.texto = 'escalado para trabalhar, sem batidas';
     } else if (atrib) {
-      dia.label = dt === hoje ? 'Hoje' : 'Escalado'; dia.texto = dt === hoje ? 'ainda sem marcação' : 'ainda não chegou';
+      dia.label = dt === hoje ? 'Hoje' : 'Escalado'; dia.texto = dt === hoje ? 'ainda sem batidas' : 'ainda não chegou';
     } else if (dt <= hoje) {
       dia.label = '—'; dia.texto = escalaLancada ? 'sem jornada para este funcionário' : 'escala desta semana não lançada';
+    }
+    if (escalaLancada && atrib && ['trab', 'folga', 'falta'].indexOf(dia.tipo) >= 0) {
+      dia.carga = folga ? 0 : CARGA;
+      dia.saldo = minutos - dia.carga;
     }
     return dia;
   }
@@ -159,6 +167,8 @@
       folgas: dias.filter(d => d.tipo === 'folga').length,
       faltas: dias.filter(d => d.tipo === 'falta').length,
       minutos: dias.reduce((s, d) => s + d.minutos, 0),
+      carga: dias.reduce((s, d) => s + (d.carga || 0), 0),
+      saldo: dias.reduce((s, d) => s + (d.saldo || 0), 0),
     };
   }
 
@@ -166,19 +176,23 @@
     const chip = (t, c) => '<span style="background:#f3f4f6;color:' + (c || '#374151') + ';border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600">' + t + '</span>';
     let h = '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">' +
       chip(info.trab + (info.trab === 1 ? ' dia trabalhado' : ' dias trabalhados')) +
-      chip(info.minutos ? fmtHM(info.minutos) + ' trabalhadas' : '0h trabalhadas') +
+      chip('Trabalhado ' + fmtHM(info.minutos)) +
+      chip('Carga ' + fmtHM(info.carga)) +
+      chip('Saldo ' + fmtSaldo(info.saldo), info.saldo < 0 ? '#b91c1c' : PRI) +
       chip(info.folgas + (info.folgas === 1 ? ' folga' : ' folgas')) +
       chip(info.faltas + (info.faltas === 1 ? ' falta' : ' faltas'), info.faltas ? '#b91c1c' : null) + '</div>';
     if (!info.dias.length) return h + '<p class="small muted" style="margin:8px 0 0">Este mês ainda não começou.</p>';
     h += '<details data-det="' + esc(f.id) + '"' + (abertos.has(f.id) ? ' open' : '') + ' style="margin-top:8px;border-top:1px solid ' + BORDA + ';padding-top:6px">' +
-      '<summary style="cursor:pointer;font-weight:600;color:' + PRI + '">Dia a dia (' + info.dias.length + ' dias)</summary>';
+      '<summary style="cursor:pointer;font-weight:600;color:' + PRI + '">Espelho do mês (' + info.dias.length + ' dias)</summary>';
     h += info.dias.slice().reverse().map(d => {
       const dd = d.dt.slice(8, 10) + '/' + d.dt.slice(5, 7);
       const ds = DIAS_SEM[new Date(d.dt + 'T12:00:00').getDay()];
-      return '<div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid ' + BORDA + '">' +
-        '<b style="min-width:86px;font-size:13px">' + dd + ' <span class="small muted" style="font-weight:400">' + ds + '</span></b>' +
-        '<span style="min-width:120px;font-weight:700;font-size:13px;color:' + d.cor + '">' + esc(d.label) + '</span>' +
-        '<span class="small muted" style="flex:1;min-width:0">' + esc(d.texto) + '</span></div>';
+      return '<div style="border-bottom:1px solid ' + BORDA + ';padding:8px 0">' +
+        '<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap"><b style="font-size:13px">' + dd + ' <span class="small muted" style="font-weight:400">' + ds + '</span></b>' +
+        '<span style="font-weight:700;font-size:12px;color:' + d.cor + '">' + esc(d.label) + '</span></div>' +
+        '<div class="small" style="margin-top:3px">' + (d.batidas ? esc(d.batidas) : '<span class="muted">sem batidas</span>') + '</div>' +
+        (d.carga != null ? '<div class="small muted" style="margin-top:2px">Trabalhado ' + fmtHM(d.minutos) + ' · Carga ' + fmtHM(d.carga) + ' · Saldo <b style="color:' + (d.saldo < 0 ? '#b91c1c' : PRI) + '">' + fmtSaldo(d.saldo) + '</b></div>' : '') +
+        (d.texto ? '<div class="small muted" style="margin-top:2px">' + esc(d.texto) + '</div>' : '') + '</div>';
     }).join('');
     return h + '</details>';
   }
