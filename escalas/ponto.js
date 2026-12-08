@@ -44,7 +44,7 @@
     document.querySelectorAll('[data-pf]').forEach(b => b.onclick = () => telaPin(b.dataset.pf, b.dataset.nome));
   }
   function telaPin(id, nome) {
-    let pin = '';
+    let pin = '', enviando = false;
     const desenha = (aviso) => {
       montarPublico('<div class="card" style="text-align:center"><p class="muted" style="margin:0">' + esc(nome) + '</p><h2 style="margin:4px 0 12px">Digite seu PIN</h2>' +
         '<div id="pBolinhas" style="font-size:28px;letter-spacing:10px;min-height:36px">' + '•'.repeat(pin.length) + '</div>' +
@@ -53,7 +53,13 @@
         [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => '<button class="btn" data-n="' + n + '" style="font-size:22px;padding:14px 0">' + n + '</button>').join('') +
         '<button class="btn" data-apagar style="padding:14px 0">⌫</button><button class="btn" data-n="0" style="font-size:22px;padding:14px 0">0</button><button class="btn" data-voltar style="padding:14px 0">Voltar</button></div>' +
         '<button class="btn pri" id="pOk" style="margin-top:12px;min-height:52px;width:100%;max-width:300px" ' + (pin.length < 4 ? 'disabled' : '') + '>Bater ponto</button></div>');
-      document.querySelectorAll('[data-n]').forEach(b => b.onclick = () => { if (pin.length < 6) { pin += b.dataset.n; desenha(); } });
+      // PIN de 4 dígitos: ao digitar o 4º número, bate o ponto sozinho (sem precisar tocar em 'Bater ponto')
+      document.querySelectorAll('[data-n]').forEach(b => b.onclick = () => {
+        if (enviando || pin.length >= 6) return;
+        pin += b.dataset.n;
+        if (pin.length === 4) { enviando = true; confirmar(id, nome, pin, (aviso) => { enviando = false; desenha(aviso); }); return; }
+        desenha();
+      });
       document.querySelector('[data-apagar]').onclick = () => { pin = pin.slice(0, -1); desenha(); };
       document.querySelector('[data-voltar]').onclick = () => telaLista();
       document.getElementById('pOk').onclick = () => confirmar(id, nome, pin, desenha);
