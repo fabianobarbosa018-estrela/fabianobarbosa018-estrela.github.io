@@ -203,12 +203,19 @@
   function vPonto() {
     if (!estado.mes || estado.mes !== mesPonto()) { carregar(); }
     const lista = funcionariosAtivos();
+    const aba = (typeof UI !== 'undefined' && UI.pontoAba) || 'marc';
+    const abas = '<div class="row mb" style="gap:6px"><button class="btn sm' + (aba === 'marc' ? ' pri' : '') + '" data-act="pontoAba" data-aba="marc">Marcações do mês</button>' +
+      '<button class="btn sm' + (aba === 'cad' ? ' pri' : '') + '" data-act="pontoAba" data-aba="cad">Cadastro dos funcionários</button></div>';
+    if (aba === 'cad') {
+      return '<div class="row mb"><div><h1>Ponto</h1><p class="sub" style="margin:0">Cadastro dos funcionários</p></div></div>' + abas + listaCadastro(lista);
+    }
     const link = location.origin + location.pathname + '#bater';
     let h = '<div class="row mb"><div><h1>Ponto</h1><p class="sub" style="margin:0">Cada funcionário bate o ponto com o próprio PIN, na tela de bater ponto.</p></div></div>';
     h += '<div class="card mb" style="padding:12px"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
       '<div style="flex:1;min-width:200px"><div class="small muted">Tela de bater ponto (tablet ou celular do hotel)</div><div style="font-weight:700;word-break:break-all">' + esc(link) + '</div></div>' +
       '<button class="btn" data-act="pontoCopiarLink" data-link="' + esc(link) + '">Copiar link</button>' +
       '<label class="small" style="display:flex;gap:6px;align-items:center">Mês <input type="month" data-act="pontoMes" value="' + esc(mesPonto()) + '" style="padding:6px"></label></div></div>';
+    h += abas;
     if (estado.erro) h += '<div class="alert e"><span class="ic">!</span><div>' + esc(estado.erro) + '</div></div>';
     if (!lista.length) return h + '<p class="muted">Nenhum funcionário ativo.</p>';
     if (estado.carregando && !estado.mes) h += '<p class="muted">Carregando marcações…</p>';
@@ -222,6 +229,21 @@
         blocoMes(f, info) + '</div>';
     }).join('');
     return h;
+  }
+  function listaCadastro(lista) {
+    if (!lista.length) return '<p class="muted">Nenhum funcionário ativo.</p>';
+    const campo = (rot, v) => '<div style="min-width:0"><div class="small muted">' + rot + '</div><div style="font-weight:600;word-break:break-word">' + (v ? esc(v) : '—') + '</div></div>';
+    return lista.map(f => {
+      const r = (typeof S !== 'undefined' && S.rh && S.rh[f.id]) || {};
+      const p = r.pessoais || {}, pr = r.profissionais || {};
+      const setor = (typeof nomeSetor === 'function') ? nomeSetor(f.setorId) : '';
+      const tem = estado.pins.indexOf(f.id) >= 0;
+      return '<div class="card mb" style="padding:12px;border:1px solid ' + BORDA + '">' +
+        '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:150px"><b>' + esc(f.nome) + '</b></div>' +
+        '<span style="border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;background:' + (tem ? '#e3f3ec' : '#fdf3dc') + ';color:' + (tem ? PRI : OURO) + '">' + (tem ? 'PIN definido' : 'Sem PIN') + '</span></div>' +
+        '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px 12px;margin-top:8px">' +
+        campo('Cargo', f.funcao) + campo('Departamento', setor) + campo('Login (PIS/NIS)', pr.pis) + campo('CPF', p.cpf) + campo('Telefone', f.telefone) + '</div></div>';
+    }).join('');
   }
   function definirPin(id, nome) {
     const w = abrirModal('<div class="mh">PIN de ' + esc(nome) + '</div><div class="mbd"><p class="small muted">De 4 a 6 números. O funcionário usa este PIN para bater o ponto. Anote e entregue em particular.</p>' +
@@ -249,6 +271,7 @@
       else toast(txt);
       return;
     }
+    if (a === 'pontoAba') { UI.pontoAba = el.dataset.aba; if (root.render) root.render(); return; }
     if (a === 'pontoMes') return;
   }
   function mudarMes(v) { if (/^\d{4}-\d{2}$/.test(v)) { UI.pontoMes = v; estado.mes = null; if (root.render) root.render(); } }
