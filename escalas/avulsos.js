@@ -132,7 +132,7 @@
     h += '</div></details></div></div>';
     /* resumo */
     h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px;margin-top:12px">';
-    h += tile('Diaristas', pessoas.length) + tile('Diárias', lista.length) + tile('Total lançado', brlAv(totalL)) + tile('Pago', brlAv(totalP), CORES.teal) + tile('Pendente', brlAv(totalL - totalP), CORES.ouro);
+    h += tile('Diaristas', pessoas.length) + tile('Diárias', lista.filter(function (a) { return !a.adiant; }).length) + tile('Total lançado', brlAv(totalL)) + tile('Pago', brlAv(totalP), CORES.teal) + tile('Pendente', brlAv(totalL - totalP), CORES.ouro);
     h += '</div>';
     if (!lista.length) {
       h += '<p class="small muted" style="margin:12px 0 0">Nenhuma diária avulsa ' + (hist ? 'lançada.' : 'nesta competência.') + '</p></section>';
@@ -153,7 +153,7 @@
     visiveis.forEach(function (p) {
       h += '<details class="av-p" data-key="' + esc(p.key) + '" data-busca="' + esc(p.busca) + '"' + (abertos[p.key] ? ' open' : '') + ' style="border:1px solid ' + CORES.borda + ';border-radius:10px;margin-top:8px;background:#fff">';
       h += '<summary style="list-style:none;cursor:pointer;padding:10px 12px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center">';
-      h += '<div style="min-width:0"><div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(p.nome) + '</div><div class="small muted">' + esc(p.setor) + ' · ' + p.linhas.length + ' diária(s)</div></div>';
+      h += '<div style="min-width:0"><div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(p.nome) + '</div><div class="small muted">' + esc(p.setor) + ' · ' + p.linhas.filter(function (a) { return !a.adiant; }).length + ' diária(s)</div></div>';
       h += '<div style="text-align:right"><div style="font-weight:800;color:' + CORES.teal + '">' + brlAv(p.total) + '</div>' + badge(p.sit) + '</div>';
       h += '</summary>';
       h += '<div style="border-top:1px solid ' + CORES.borda + ';padding:6px 12px 12px">';
@@ -167,14 +167,15 @@
         }
         if (pagoEm(a)) acoes += '<button class="btn sm" data-act="avulRecibo" data-id="' + esc(a.id) + '">Recibo</button>';
         h += '<div style="display:grid;gap:6px;padding:8px 0;border-top:1px dashed ' + CORES.borda + '">';
-        h += '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span><b>' + dBR(a.dataTrab) + '</b> · ' + esc(a.servico || 'diária') + (a.obs ? ' <span class="small muted">· ' + esc(a.obs) + '</span>' : '') + '</span><span style="white-space:nowrap"><b>' + brlAv(a.valor) + '</b> · ' + sitTxt + '</span></div>';
+        h += '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span><b>' + dBR(a.dataTrab) + '</b> · ' + esc(a.servico || 'diária') + (a.obs ? ' <span class="small muted">· ' + esc(a.obs) + '</span>' : '') + '</span><span style="white-space:nowrap"><b>' + (a.adiant ? '− ' + brlAv(-a.valor) : brlAv(a.valor)) + '</b> · ' + sitTxt + '</span></div>';
         if (acoes) h += '<div style="display:flex;gap:6px;flex-wrap:wrap">' + acoes + '</div>';
         h += '</div>';
       });
       h += '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;border-top:1px solid ' + CORES.borda + ';padding-top:8px;margin-top:4px">';
-      h += '<div class="small"><span>Pago: <b>' + brlAv(p.pagoV) + '</b></span> · <span style="color:' + CORES.ouro + '">Saldo pendente: <b>' + brlAv(p.pend) + '</b></span>' + (p.pix ? '<div class="small muted">Pix: ' + esc(p.pix) + '</div>' : '') + '</div>';
+      h += '<div class="small"><span>Pago: <b>' + brlAv(p.pagoV) + '</b></span> · ' + (p.pend < 0 ? '<span style="color:' + CORES.teal + '">Adiantado a descontar: <b>' + brlAv(-p.pend) + '</b></span>' : '<span style="color:' + CORES.ouro + '">Saldo pendente: <b>' + brlAv(p.pend) + '</b></span>') + (p.pix ? '<div class="small muted">Pix: ' + esc(p.pix) + '</div>' : '') + '</div>';
       h += '<div style="display:flex;gap:6px;flex-wrap:wrap">';
       if (adm && !fechado && p.pend > 0) h += '<button class="btn sm pri" data-act="avulPagarPessoa" data-id="' + esc(p.key) + '">Registrar pagamento</button>';
+      if (adm && !fechado && !hist) h += '<button class="btn sm" data-act="avulAdiant" data-id="' + esc(p.key) + '">+ Adiantamento</button>';
       if (adm && !fechado && !hist) h += '<button class="btn sm" data-act="avulNovo">+ Diária</button>';
       h += '</div></div></div></details>';
     });
@@ -366,6 +367,7 @@
     var pend = doMes(ym).filter(function (a) { return chavePessoa(a) === key && !pagoEm(a); });
     if (!pend.length) return toast('Não há diárias pendentes para esta pessoa.');
     var total = pend.reduce(function (s, a) { return s + (+a.valor || 0); }, 0);
+    if (total <= 0) return toast('O adiantamento já cobre as diárias pendentes. Nada a pagar agora.');
     var w = abrirModal('<div class="mh">Pagar pendentes</div><div class="mbd"><p><b>' + esc(pend[0].nome) + '</b>: ' + pend.length + ' diária(s) pendente(s), total <b>' + brlAv(total) + '</b>.</p>' +
       '<label class="small" style="display:block">Data do pagamento<input id="avPagData" type="date" value="' + C.hojeISO() + '" style="width:100%;margin-top:3px"></label>' +
       '<p class="small muted">Cada dia continua no histórico. Só o que for pago entra no relatório.</p><div id="avErro" class="small" style="color:#b91c1c;min-height:16px"></div></div>' +
@@ -386,6 +388,33 @@
         if (feitos > 0) { fecharModal(w); toast(feitos + ' de ' + pend.length + ' foram pagas. Confira a lista.'); }
         else if (e && e.message !== 'perm' && e.message !== 'ro' && e.message !== 'encerrado') toast('Não foi possível pagar. Tente de novo.');
       }
+      finally { salvando = false; }
+    };
+  }
+
+  /* Adiantamento: valor dado antes do serviço. Entra como lançamento negativo pendente, abate o saldo da pessoa
+     e é baixado junto com as diárias no "Registrar pagamento". Não conta como diária. */
+  function adiantPessoa(key) {
+    var ref = todas().find(function (a) { return chavePessoa(a) === key; });
+    if (!ref) return toast('Esta pessoa ainda não tem lançamentos.');
+    var w = abrirModal('<div class="mh">Adiantamento — ' + esc(ref.nome) + '</div><div class="mbd">' +
+      '<label class="small" style="display:block">Data do adiantamento<input id="avAdData" type="date" value="' + C.hojeISO() + '" style="width:100%;margin-top:3px"></label>' +
+      '<label class="small" style="display:block;margin-top:10px">Valor (R$)<input id="avAdValor" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0,00" style="width:100%;margin-top:3px"></label>' +
+      '<p class="small muted">O valor abate das próximas diárias pendentes desta pessoa. Não aparece como diária.</p><div id="avErro" class="small" style="color:#b91c1c;min-height:16px"></div></div>' +
+      '<div class="mf"><button class="btn" data-av="cancelar">Cancelar</button><button class="btn pri" data-av="ok">Registrar adiantamento</button></div>');
+    w.querySelector('[data-av="cancelar"]').onclick = function () { fecharModal(w); };
+    w.querySelector('[data-av="ok"]').onclick = async function () {
+      if (salvando) { toast('Aguarde: a gravação anterior ainda está em andamento.'); return; }
+      var dt = w.querySelector('#avAdData').value, valor = Math.round((+w.querySelector('#avAdValor').value || 0) * 100) / 100;
+      var erro = !dt ? 'Informe a data.' : !(valor > 0) ? 'Informe um valor maior que zero.' : mesFechado(dt.slice(0, 7)) ? 'Esse mês está encerrado. Só o administrador pode reabrir.' : '';
+      if (erro) { w.querySelector('#avErro').textContent = erro; return; }
+      salvando = true;
+      try {
+        var id = 'av' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+        await Store.set('avulsos', id, { id: id, nome: ref.nome, pessoaId: ref.pessoaId || '', pix: ref.pix || '', servico: 'Adiantamento', adiant: true,
+          dataTrab: dt, comp: dt.slice(0, 7), valor: -valor, situacao: 'pendente', obs: 'Adiantado', por: S.usuarioNome || 'Administrador', editadoEm: new Date().toISOString() });
+        fecharModal(w); toast('Adiantamento de ' + brlAv(valor) + ' registrado para ' + ref.nome + '.');
+      } catch (e) { if (e && e.message !== 'perm' && e.message !== 'ro' && e.message !== 'encerrado') toast('Não foi possível salvar. Tente de novo.'); }
       finally { salvando = false; }
     };
   }
@@ -441,6 +470,7 @@
     if (a === 'avulExcluir') return excluir(id);
     if (a === 'avulCopiar') return copiarWhatsApp();
     if (a === 'avulPagarPessoa') return pagarPessoa(id);
+    if (a === 'avulAdiant') return adiantPessoa(id);
   };
 
   /* Lembra quais pessoas estão expandidas, para a lista não fechar depois de um pagamento ou edição */
