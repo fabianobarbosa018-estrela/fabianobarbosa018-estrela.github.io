@@ -2856,7 +2856,7 @@ function vServicos() {
     return `<div class="svc-card ${vSaldo > 0.004 ? 'aberto' : 'quitado'}"${abre}><div class="svc-card-h"><div><b>${esc(nm)}</b><div class="small muted">${esc(c.p.funcao || '—')} · ${esc(SERV_MOD[c.modal] || '')}${c.inicioDia ? ` · <b>começou dia ${c.inicioDia}: ${c.diasServ} de 30 dias (R$ ${servMoeda(c.valorBase)})</b>` : ''}</div></div><span class="svc-badge">${estado}</span></div>
       <div class="svc-grid"><div><span>Já pago${mostraMes ? ' no mês' : ''}</span><b>R$ ${servMoeda(vPago)}</b></div>${(mostraMes ? c.aMaior : Math.max(0, -q.saldo)) > 0.004 ? `<div><span>Pago a maior</span><b style="color:#C00000">R$ ${servMoeda(mostraMes ? c.aMaior : Math.max(0, -q.saldo))}</b></div>` : `<div><span>Saldo</span><b class="${vSaldo > 0.004 ? 'neg' : ''}">R$ ${servMoeda(mostraMes ? c.pendente : Math.max(0, q.saldo))}</b></div>`}</div>
       ${(c.descItens || []).length && c.modal !== 'diaria' ? `<div class="small" style="margin:6px 0;color:#C00000"><b>Descontos</b> · abatidos ${lote ? 'deste lote' : 'no mês'}: R$ ${servMoeda(lote ? c.dsc[idx] : c.desc)}${c.descItens.map(d => `<div>• ${esc(d.desc)}: R$ ${servMoeda(d.valor)} <span class="muted">(${esc(d.lote)})</span></div>`).join('')}${c.descSobra > 0 ? `<div class="muted">Não coube no saldo: R$ ${servMoeda(c.descSobra)}</div>` : ''}</div>` : ''}
-      ${pix}${pagLista}<div class="svc-acoes">${svFull ? `<button class="btn sm" data-act="servAjustes" data-pid="${c.p.id}">Editar</button>` : ''}${acao}${svFull && c.modal === 'diaria' && window.reciboBotoesDiaria && !servListaDia(c.l).some(x => x.status === 'pendente') ? window.reciboBotoesDiaria(mes, c.p.id, c.l, q.saldo) : ''}${svFull && lote && c.modal !== 'diaria' && q.valor > 0 && window.reciboBotoes ? window.reciboBotoes(mes, c.p.id, q.id, c.l) : ''}</div></div>`;
+      ${pix}${pagLista}${c.modal === 'diaria' && svFull ? servAdiantBloco(mes, c) : ''}<div class="svc-acoes">${svFull ? `<button class="btn sm" data-act="servAjustes" data-pid="${c.p.id}">Editar</button>` : ''}${acao}${svFull && c.modal === 'diaria' && window.reciboBotoesDiaria && !servListaDia(c.l).some(x => x.status === 'pendente') ? window.reciboBotoesDiaria(mes, c.p.id, c.l, q.saldo) : ''}${svFull && lote && c.modal !== 'diaria' && q.valor > 0 && window.reciboBotoes ? window.reciboBotoes(mes, c.p.id, q.id, c.l) : ''}</div></div>`;
   }).join('')}</div>`;
   h += svFull ? (grupo === 'diaria' ? `<p class="small muted mt" style="margin-bottom:0">Lance os dias pela pesquisa acima. Em "Editar" ficam serviços extras, adiantamentos, descontos e a data e o % de cada lote.</p>` : `<p class="small muted mt" style="margin-bottom:0">Em "Editar" ficam serviços extras, adiantamentos, descontos e a data e o % de cada lote.</p>`) : `<p class="small muted mt" style="margin-bottom:0">Para marcar um dia trabalhado, pesquise o diarista pelo nome (ou toque no cartão dele) e toque no dia. Pagamentos, extras e cadastro ficam com o administrador.</p>`;
   if (lote && svFull) h += `<p class="small muted mt">O pagamento deste lote é confirmado quando cada prestador assina o recibo (botão "Emitir recibo").</p>`;
@@ -2883,6 +2883,38 @@ function servLinhasResumo(lotes) {
     ['JÁ PAGO', c => c.pago],
     ['SALDO ATUAL', c => c.saldo]
   ];
+}
+
+/* ----- Adiantamento de diarista (tela de diaristas normais): bloco no cartão e lançamento rápido ----- */
+function servAdiantBloco(mes, c) {
+  const lista = (c.l.adiant || []).filter(x => (+x.valor || 0) > 0);
+  const tot = r2(lista.reduce((a, x) => a + (+x.valor || 0), 0));
+  return `<div class="small" style="margin:6px 0;padding:8px;border:1px solid #E5E7EB;border-radius:8px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span><b>Adiantamentos</b> · ${tot > 0 ? 'total R$ ' + servMoeda(tot) : 'nenhum neste mês'}</span>
+    <button class="btn sm" data-act="servAdiantNovo" data-pid="${esc(c.p.id)}">+ Adiantamento</button></div>
+    ${lista.map(x => `<div class="muted" style="margin-top:4px">${x.data ? x.data.split('-').reverse().join('/') : 'sem data'} · R$ ${servMoeda(x.valor)}</div>`).join('')}</div>`;
+}
+function servAdiantNovo(el) {
+  const pid = el.dataset.pid, mes = UI.servMes;
+  const nomeP = _capNome(nomeCurto((S.prestadores.find(x => x.id === pid) || {}).nome || ''));
+  const w = abrirModal(`<div class="mh">Adiantamento — ${esc(nomeP)}</div>
+    <div class="mbd"><label class="small" style="display:block">Data<input id="adData" type="date" value="${C.hojeISO()}" style="width:100%;margin-top:3px"></label>
+    <label class="small" style="display:block;margin-top:10px">Valor (R$)<input id="adValor" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0,00" style="width:100%;margin-top:3px"></label>
+    <div id="adErro" class="small" style="color:#C00000;min-height:16px;margin-top:6px"></div></div>
+    <div class="mf"><button class="btn" data-act="ajFechar">Cancelar</button><button class="btn pri" id="adSalvar">Salvar adiantamento</button></div>`, true);
+  w.querySelector('#adSalvar').onclick = async () => {
+    const data = w.querySelector('#adData').value, valor = r2(w.querySelector('#adValor').value);
+    if (!data) { w.querySelector('#adErro').textContent = 'Informe a data.'; return; }
+    if (!(valor > 0)) { w.querySelector('#adErro').textContent = 'Informe um valor maior que zero.'; return; }
+    const atual = (S.servicos[servKey(mes, pid)] || {}).adiant || [];
+    fecharModal(w);
+    try {
+      await servSalvar(mes, pid, { adiant: atual.concat([{ data, lote: '', valor }]) });
+      log('servicos', 'Adiantamento de R$ ' + servMoeda(valor) + ' para ' + nomeP + ' em ' + mes);
+      toast('Adiantamento lançado.');
+    } catch (e) { toast('Não foi possível salvar o adiantamento. Tente de novo.'); }
+    render();
+  };
 }
 
 /* ----- Ajustes do mês de um prestador ----- */
@@ -5861,7 +5893,7 @@ document.getElementById('burger').onclick = () => { document.getElementById('sid
 document.getElementById('shade').onclick = () => { document.getElementById('side').classList.remove('open'); document.getElementById('shade').classList.remove('on'); };
 
 const ACOES_SO_ADMIN = ['rhNovo', 'rhEditar', 'rhDesligar', 'rhReativar', 'rhTransferir', 'rhFeriasAdd', 'rhFeriasDel', 'rhOcorr', 'rhDocVer', 'aprovar', 'aprovarMes', 'reabrir', 'excluirEscala', 'editarAprovada', 'escDevolver', 'novoFunc', 'importarFunc', 'editFunc', 'transfFunc', 'delFunc', 'novoSetor', 'editSetor', 'setorMover', 'delSetor', 'addSug', 'delAntigas', 'ferAdd', 'ferDel', 'ferNac', 'trocarSenha', 'listarBk', 'baixarBk', 'backup', 'salvarCfg', 'removerAssinatura', 'vtValor', 'expPDF', 'expPrint', 'expXLS', 'baixarSetor', 'enviarSetor'];
-const ACOES_SERVICOS_COMPLETO = ['prestLista', 'prestNovo', 'prestEditar', 'prestSalvar', 'servAjustes', 'ajSalvar', 'servPagar', 'servDiaPagar', 'servDiaSalvar', 'servDiaJaPago', 'servDiaDesfazer', 'servGrupoTab', 'servPagarGrupo', 'servPagarDif', 'servLotes', 'lotesSalvar', 'servFechPdf', 'servFechPrint'];
+const ACOES_SERVICOS_COMPLETO = ['prestLista', 'prestNovo', 'prestEditar', 'prestSalvar', 'servAjustes', 'servAdiantNovo', 'ajSalvar', 'servPagar', 'servDiaPagar', 'servDiaSalvar', 'servDiaJaPago', 'servDiaDesfazer', 'servGrupoTab', 'servPagarGrupo', 'servPagarDif', 'servLotes', 'lotesSalvar', 'servFechPdf', 'servFechPrint'];
 document.addEventListener('click', async ev => {
   const el = ev.target.closest('[data-act]'); if (!el) return;
   const act = el.dataset.act, id = el.dataset.id;
@@ -5891,6 +5923,7 @@ document.addEventListener('click', async ev => {
     case 'prestEditar': fecharModal(el.closest('.mbg')); return servPrestForm(el.dataset.id);
     case 'prestSalvar': return servPrestSalvar(el);
     case 'servAjustes': return servAjustes(UI.servMes, el.dataset.pid);
+    case 'servAdiantNovo': return servAdiantNovo(el);
     case 'ajAdd': el.closest('.mbg').querySelector('#ajC_' + el.dataset.k).insertAdjacentHTML('beforeend', servAjLinha(el.dataset.k)); return;
     case 'ajDel': el.closest('.ajrow').remove(); return;
     case 'ajSalvar': return servAjSalvar(el);
