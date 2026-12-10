@@ -28,7 +28,7 @@
   };
   const msgErro = e => MSG[e && (e.code || e.message)] || ('Algo deu errado: ' + ((e && (e.message || e.code)) || 'tente de novo') + '.');
   const hashBater = () => (location.hash || '').replace('#', '') === 'bater';
-  const estado = { mes: null, marc: [], pins: [], carregando: false, erro: null, corr: null, aud: null, erroAba: null, timerPres: null };
+  const estado = { mes: null, marc: [], pins: [], carregando: false, erro: null, corr: null, aud: null, snap: null, erroAba: null, timerPres: null };
 
   function rpc(fn, args, semToken) {
     if (typeof Nuvem !== 'undefined' && Nuvem.rpc) return Nuvem.rpc(fn, args, semToken);
@@ -127,7 +127,7 @@
       ocupado = true; pintar();
       try {
         const r = await rpc('ponto_identificar', { p_pin: pin }, true);
-        if (r && r.ok) return telaFuncionario(r, pin);
+        if (r && r.ok) return telaEspelho(r, pin);
         return telaInicial(msgPin(r));
       } catch (e) { return telaInicial(msgErro(e)); }
     }
@@ -160,6 +160,7 @@
         ? marcas.map(m => '<div class="k-lin"><span>' + esc(m.r ? rotuloDe(m.r) : (m.tipo === 'entrada' ? 'Entrada' : 'Saída')) + '</span><b>' + esc(m.hora) + '</b></div>').join('')
         : '<p class="k-rod">Nenhuma marcação hoje.</p>') + '</div>' +
       '<div class="k-total">Total trabalhado hoje: <b>' + fmtHM(totalMin(marcas)) + '</b></div>' +
+      '<button class="k-sair" id="kVerEsp" style="margin-top:10px">Ver meu espelho</button>' +
       '<button class="k-sair" id="kCorrigir" style="margin-top:10px">Pedir correção de batida</button>' +
       '<button class="k-sair" id="kSair">Sair</button><div id="kAviso" class="k-aviso"></div></div>');
     iniciarRelogio();
@@ -167,6 +168,7 @@
     reiniciarOcioso();
     document.querySelector('.k-wrap').addEventListener('pointerdown', reiniciarOcioso);
     document.getElementById('kSair').onclick = () => telaInicial();
+    document.getElementById('kVerEsp').onclick = () => telaEspelho(dados, pin);
     document.getElementById('kCorrigir').onclick = () => telaCorrecao(dados, pin);
     const aviso = t => { const el = document.getElementById('kAviso'); if (el) el.textContent = t || ''; };
     document.querySelectorAll('[data-rot]').forEach(b => b.onclick = async () => {
@@ -260,6 +262,11 @@
       estado.pins = pins || []; estado.marc = marc || []; estado.mes = mes;
     } catch (e) { estado.erro = msgErro(e); estado.mes = mes; }
     finally { estado.carregando = false; }
+    /* publica a situação dos dias para o espelho do funcionário (não bloqueia a tela) */
+    try {
+      estado.snap = snapshotMes(mes);
+      rpc('ponto_publicar_calendario', { p_mes: mes, p_dados: estado.snap }).catch(e => { estado.erroAba = 'Espelho do funcionário sem a escala atualizada: ' + msgErro(e); });
+    } catch (e) { estado.snap = null; }
     if (root.render) root.render();
   }
   /* ---------- funcionário: dias trabalhados, horários, folgas e faltas ---------- */
@@ -461,6 +468,126 @@
     if (aba === 'aud') return h + vAuditoria();
     return h + vMarcacoes(lista);
   }
+  /* ---------- espelho mensal no formato iFPonto: mesma tabela para o administrador e para o funcionário ---------- */
+  const SIT_TIPO = { trab: 'Trabalhado', semvt: 'Trabalhado', folga: 'Folga', ferias: 'Férias', falta: 'Falta', faltaJ: 'Falta justificada', atestado: 'Atestado', afast: 'Afastamento', suspensao: 'Suspensão', semEscala: 'Sem escala' };
+  const SEM_CARGA = ['folga', 'ferias', 'faltaJ', 'atestado', 'afast', 'suspensao', 'semEscala', 'fora'];
+  /* Situação de cada dia por funcionário, tirada da escala (vtModelo) e dos feriados do mês. Vai para o servidor ao abrir a aba Ponto. */
+  function snapshotMes(mes) {
+    const snap = {}, fer = {}, lin = {};
+    if (typeof feriadosLista === 'function') (feriadosLista() || []).forEach(x => { if (x && x.data && x.data.slice(0, 7) === mes) fer[x.data] = x.nome || 'Feriado'; });
+    if (temEscala() && typeof vtModelo === 'function') {
+      try { (vtModelo(mes).linhas || []).forEach(l => { lin[l.id] = {}; (l.cel || []).forEach(c => { lin[l.id][c.d] = c.tipo; }); }); }
+      catch (e) { /* sem dados de escala: o espelho mostra só as batidas */ }
+    }
+    funcionariosAtivos().forEach(f => { snap[f.id] = { t: lin[f.id] || {}, f: fer }; });
+    return snap;
+  }
+  /* Uma linha por dia do mês. marcas: [{dia, hora, tipo, o}] ordenadas por hora. cal: {t: {dia: tipo}, f: {dia: feriado}} */
+  function linhasEspelho(mes, marcas, cal, hoje) {
+    const porDia = {};
+    (marcas || []).forEach(m => { (porDia[m.dia] = porDia[m.dia] || []).push(m); });
+    const dim = new Date(Date.UTC(+mes.slice(0, 4), +mes.slice(5, 7), 0)).getUTCDate();
+    const dias = [];
+    for (let n = 1; n <= dim; n++) {
+      const dt = mes + '-' + pad2(n);
+      const ms = (porDia[dt] || []).slice().sort((a, b) => String(a.hora).localeCompare(String(b.hora)));
+      const tp = (cal && cal.t && cal.t[dt]) || 'fora';
+      const fer = cal && cal.f ? cal.f[dt] : null;
+      const passou = dt <= hoje;
+      let min = 0, aberto = null;
+      ms.forEach(m => { if (m.tipo === 'entrada') aberto = hm(m.hora); else if (aberto != null) { min += hm(m.hora) - aberto; aberto = null; } });
+      const trabalhou = ms.length > 0;
+      let sit;
+      if (trabalhou) sit = fer ? 'Feriado trabalhado' : tp === 'folga' ? 'Trabalhou (folga)' : 'Trabalhado';
+      else if (fer) sit = 'Feriado · ' + fer;
+      else if (tp === 'trab' || tp === 'semvt') sit = !passou ? (dt === hoje ? 'Hoje' : 'Escalado') : 'Falta';
+      else sit = SIT_TIPO[tp] || '—';
+      let carga = null;
+      if (tp === 'trab' || tp === 'semvt' || tp === 'falta') carga = fer ? 0 : CARGA;
+      else if (SEM_CARGA.indexOf(tp) >= 0 || fer) carga = 0;
+      const conta = passou && carga != null;
+      const saldo = conta ? min - carga : 0;
+      dias.push({ dt, ds: DIAS_SEM[new Date(dt + 'T12:00:00').getDay()], tp, sit, ms, min, trabalhou, carga, passou,
+        incompleto: ms.length % 2 === 1, extra: conta && saldo > 0 ? saldo : 0, falta: conta && saldo < 0 ? -saldo : 0 });
+    }
+    return dias;
+  }
+  function totaisEspelho(dias) {
+    const soma = k => dias.reduce((a, d) => a + (d[k] || 0), 0);
+    return {
+      trab: soma('min'), extra: soma('extra'), falta: soma('falta'),
+      dias: dias.filter(d => d.trabalhou).length,
+      folgas: dias.filter(d => d.tp === 'folga' && d.passou).length,
+      faltas: dias.filter(d => d.sit === 'Falta').length,
+      incompletos: dias.filter(d => d.incompleto).length
+    };
+  }
+  function tabelaEspelho(dias) {
+    const TH = 'padding:6px 5px;text-align:left;white-space:nowrap;font-size:11px;font-weight:700;border-bottom:2px solid ' + BORDA;
+    const TD = 'padding:6px 5px;white-space:nowrap;font-size:12px;border-bottom:1px solid ' + BORDA;
+    const heads = ['Data', 'Dia', 'Situação', 'Jornada', 'E1', 'S1', 'E2', 'S2', 'E3', 'S3', 'Trabalhado', 'Extras', 'Faltantes'];
+    const cor = s => /Falta/.test(s) ? '#b91c1c' : /Trabalhad/.test(s) ? PRI : /Feriado/.test(s) ? OURO : '#6b7280';
+    let h = '<div style="overflow-x:auto;-webkit-overflow-scrolling:touch;margin-top:8px"><table style="border-collapse:collapse;width:100%;min-width:760px">';
+    h += '<thead><tr>' + heads.map(x => '<th style="' + TH + '">' + x + '</th>').join('') + '</tr></thead><tbody>';
+    dias.forEach(d => {
+      const slots = [0, 1, 2, 3, 4, 5].map(i => d.ms[i] ? d.ms[i].hora + (d.ms[i].o === 'correcao' ? '*' : '') : '');
+      if (d.ms.length > 6) slots[5] += ' +' + (d.ms.length - 6);
+      h += '<tr' + (d.ds === 'dom' ? ' style="background:#f9fafb"' : '') + '>' +
+        '<td style="' + TD + '">' + d.dt.slice(8) + '/' + d.dt.slice(5, 7) + '</td>' +
+        '<td style="' + TD + '">' + d.ds + '</td>' +
+        '<td style="' + TD + 'color:' + cor(d.sit) + ';font-weight:600">' + esc(d.sit) + (d.incompleto ? ' ⚠' : '') + '</td>' +
+        '<td style="' + TD + '">' + (d.carga ? fmtHM(d.carga) : '—') + '</td>' +
+        slots.map(s => '<td style="' + TD + '">' + esc(s) + '</td>').join('') +
+        '<td style="' + TD + '">' + (d.trabalhou ? fmtHM(d.min) : '—') + '</td>' +
+        '<td style="' + TD + '">' + (d.extra ? '+' + fmtHM(d.extra) : '—') + '</td>' +
+        '<td style="' + TD + '">' + (d.falta ? '-' + fmtHM(d.falta) : '—') + '</td></tr>';
+    });
+    const t = totaisEspelho(dias);
+    h += '</tbody><tfoot><tr><td colspan="10" style="' + TD + 'font-weight:700">Totais: ' + t.dias + ' dia(s) trabalhado(s) · folgas ' + t.folgas + ' · faltas ' + t.faltas +
+      (t.incompletos ? ' · batidas faltando em ' + t.incompletos + ' dia(s)' : '') + '</td>' +
+      '<td style="' + TD + 'font-weight:700">' + fmtHM(t.trab) + '</td>' +
+      '<td style="' + TD + 'font-weight:700">+' + fmtHM(t.extra) + '</td>' +
+      '<td style="' + TD + 'font-weight:700">-' + fmtHM(t.falta) + '</td></tr></tfoot></table></div>';
+    return h;
+  }
+  function espelhoFuncionario(dias) {
+    const t = totaisEspelho(dias);
+    const chip = (x, c) => '<span style="background:#f3f4f6;color:' + (c || '#374151') + ';border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600">' + x + '</span>';
+    return '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">' +
+      chip(t.dias + (t.dias === 1 ? ' dia trabalhado' : ' dias trabalhados')) + chip('Trabalhado ' + fmtHM(t.trab)) +
+      chip('Extras +' + fmtHM(t.extra), PRI) + chip('Faltantes -' + fmtHM(t.falta), '#b91c1c') + '</div>' + tabelaEspelho(dias);
+  }
+  /* Espelho do próprio funcionário, aberto pelo PIN (pode trocar o mês). Não mostra nenhum outro funcionário. */
+  async function telaEspelho(dados, pin, mes) {
+    parar();
+    const mm = mes || hojeISO().slice(0, 7);
+    montarPublico('<div class="k-wrap">' + cabecalho() +
+      '<div class="k-nome">' + esc(dados.nome) + '</div>' +
+      '<div style="margin:8px 0"><label class="k-rod">Mês <input type="month" id="kMes" value="' + mm + '"></label></div>' +
+      '<div id="kEsp"><p class="k-rod">Carregando espelho…</p></div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">' +
+      '<button class="k-sair" id="kBater" style="flex:1">Bater ponto</button><button class="k-sair" id="kSair" style="flex:1">Sair</button></div>' +
+      '<div id="kAviso" class="k-aviso"></div></div>');
+    iniciarRelogio();
+    const reiniciarOcioso = () => { clearTimeout(kOcioso); kOcioso = setTimeout(() => telaInicial(), 60000); };
+    reiniciarOcioso();
+    document.querySelector('.k-wrap').addEventListener('pointerdown', reiniciarOcioso);
+    document.getElementById('kSair').onclick = () => telaInicial();
+    document.getElementById('kBater').onclick = () => telaFuncionario(dados, pin);
+    const aviso = t => { const el = document.getElementById('kAviso'); if (el) el.textContent = t || ''; };
+    const carregarMes = async m => {
+      try {
+        const d = await rpc('ponto_espelho_pin', { p_pin: pin, p_mes: m }, true);
+        if (!d || !d.ok) return telaInicial(msgPin(d));
+        const el = document.getElementById('kEsp');
+        if (el) el.innerHTML = espelhoFuncionario(linhasEspelho(m, d.marcas || [], d.calendario || null, hojeISO()));
+        aviso(d.calendario ? '' : 'A escala deste mês ainda não foi publicada: as situações dos dias aparecem depois.');
+      } catch (e) { aviso(msgErro(e)); }
+    };
+    document.getElementById('kMes').onchange = ev => { if (/^\d{4}-\d{2}$/.test(ev.target.value)) carregarMes(ev.target.value); };
+    carregarMes(mm);
+  }
+
   function vMarcacoes(lista) {
     let h = '<div class="row mb" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="pontoCsv">Exportar para Excel (CSV)</button>' +
       '<button class="btn sm" data-act="pontoImprimir">Imprimir / salvar PDF</button></div>';
@@ -468,12 +595,12 @@
     if (estado.carregando && !estado.mes) h += '<p class="muted">Carregando marcações…</p>';
     h += '<div id="pontoEspelho">' + lista.map(f => {
       const tem = estado.pins.indexOf(f.id) >= 0;
-      const info = resumoMes(f);
+      const dias = linhasEspelho(mesPonto(), estado.marc.filter(m => m.f === f.id), (estado.snap || {})[f.id], hojeISO());
       return '<div class="card mb" style="padding:12px;border:1px solid ' + BORDA + '">' +
         '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:150px"><b>' + esc(f.nome) + '</b> <span class="small muted">' + esc(f.funcao || '') + '</span></div>' +
         '<span style="border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;background:' + (tem ? '#e3f3ec' : '#fdf3dc') + ';color:' + (tem ? PRI : OURO) + '">' + (tem ? 'PIN definido' : 'Sem PIN') + '</span>' +
         '<button class="btn sm' + (tem ? '' : ' pri') + '" data-act="pontoDefinir" data-id="' + esc(f.id) + '" data-nome="' + esc(f.nome) + '">' + (tem ? 'Redefinir PIN' : 'Definir PIN') + '</button></div>' +
-        blocoMes(f, info) + '</div>';
+        espelhoFuncionario(dias) + '</div>';
     }).join('') + '</div>';
     return h;
   }

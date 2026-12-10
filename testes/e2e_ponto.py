@@ -67,7 +67,7 @@ def rodar(modo):
         check(ponte.sql("select count(*) from esc_ponto_marcacoes where funcionario_id=%s", (fid,))[0][0] == 0, modo + ': nenhuma batida com PIN errado')
 
         # PIN certo: abre a tela do funcionário, sem precisar de botão
-        teclar(F, PIN); F.wait_for_selector('[data-rot="entrada"]', timeout=10000)
+        teclar(F, PIN); F.wait_for_selector('#kBater', timeout=10000); check('Totais' in F.inner_text('body'), modo + ': PIN abre o espelho do funcionário'); F.locator('#kBater').click(); F.wait_for_selector('[data-rot="entrada"]', timeout=10000)
         check('Total trabalhado hoje' in F.inner_text('body'), modo + ': PIN certo abre a tela individual')
         check(F.locator('.k-proxima').count() == 1 and 'Entrada' in F.locator('.k-proxima').inner_text(), modo + ': próxima batida (Entrada) destacada')
         F.locator('[data-rot="entrada"]').click(); F.wait_for_selector('text=Ponto registrado', timeout=10000)
@@ -81,7 +81,7 @@ def rodar(modo):
         check('Digite seu PIN' in F.inner_text('body'), modo + ': volta automaticamente à tela inicial')
 
         # Duplicidade acidental: mesma batida em até 2 minutos é recusada
-        teclar(F, PIN); F.wait_for_selector('[data-rot="entrada"]', timeout=10000)
+        teclar(F, PIN); F.wait_for_selector('#kBater', timeout=10000); check('Totais' in F.inner_text('body'), modo + ': PIN abre o espelho do funcionário'); F.locator('#kBater').click(); F.wait_for_selector('[data-rot="entrada"]', timeout=10000)
         F.locator('[data-rot="entrada"]').click(); F.wait_for_timeout(900)
         check('Você já registrou' in F.inner_text('body'), modo + ': repetir a mesma batida em 2 min é recusado')
         check(ponte.sql("select count(*) from esc_ponto_marcacoes where funcionario_id=%s", (fid,))[0][0] == 1, modo + ': duplicada não grava nada')
@@ -92,13 +92,13 @@ def rodar(modo):
         F.wait_for_selector('.k-teclado', timeout=8000)
 
         # Tela individual mostra histórico e total
-        teclar(F, PIN); F.wait_for_selector('[data-rot="entrada"]', timeout=10000)
+        teclar(F, PIN); F.wait_for_selector('#kBater', timeout=10000); check('Totais' in F.inner_text('body'), modo + ': PIN abre o espelho do funcionário'); F.locator('#kBater').click(); F.wait_for_selector('[data-rot="entrada"]', timeout=10000)
         check(F.locator('.k-lin').count() == 2, modo + ': histórico do dia mostra as duas batidas')
         check(F.locator('.k-feito').count() == 2, modo + ': batidas feitas aparecem marcadas')
         F.locator('#kSair').click(); F.wait_for_selector('.k-teclado')
 
         # Pedido de correção pelo funcionário (não altera nada ainda)
-        teclar(F, PIN); F.wait_for_selector('[data-rot="entrada"]', timeout=10000)
+        teclar(F, PIN); F.wait_for_selector('#kBater', timeout=10000); check('Totais' in F.inner_text('body'), modo + ': PIN abre o espelho do funcionário'); F.locator('#kBater').click(); F.wait_for_selector('[data-rot="entrada"]', timeout=10000)
         F.locator('#kCorrigir').click(); F.wait_for_selector('#cJust')
         F.select_option('#cRot', 'almoco_volta'); F.fill('#cJust', 'Esqueci de bater a volta do almoço')
         F.locator('#cEnviar').click(); F.wait_for_selector('text=Pedido enviado', timeout=10000)
@@ -130,9 +130,9 @@ def rodar(modo):
         # Administrador: espelho mostra as batidas com o nome de cada uma
         A.evaluate('render()'); A.wait_for_timeout(300)
         A.reload(); A.wait_for_timeout(1500)
-        A.locator('details[data-det="%s"] summary' % fid).first.click(); A.wait_for_timeout(300)
         corpo_adm = A.inner_text('body')
-        check('Entrada' in corpo_adm and 'Saída para o café' in corpo_adm, modo + ': espelho mostra os nomes das batidas')
+        check('E1' in corpo_adm and 'S1' in corpo_adm and 'Totais' in corpo_adm, modo + ': espelho mostra a tabela mensal com batidas numeradas e totais')
+        check(A.locator('#pontoEspelho table tbody tr').count() >= 28, modo + ': espelho lista todos os dias do mês')
         A.locator('[data-act="pontoAba"][data-aba="corr"]').click(); A.wait_for_timeout(900)
         check('Esqueci de bater a volta do almoço' in A.inner_text('body'), modo + ': administrador vê o pedido de correção')
         A.locator('[data-act="pontoDecidir"][data-aprovar="1"]').first.click(); A.wait_for_selector('#motivoDec')
