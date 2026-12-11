@@ -130,7 +130,7 @@
       ocupado = true; pintar();
       try {
         const r = await rpc('ponto_identificar', { p_pin: pin }, true);
-        if (r && r.ok) return telaFuncionario(r, pin);
+        if (r && r.ok) return registrarAuto(r, pin);
         return telaInicial(msgPin(r));
       } catch (e) { return telaInicial(msgErro(e)); }
     }
@@ -177,7 +177,7 @@
       ocupado = true; document.querySelectorAll('[data-rot]').forEach(x => x.disabled = true);
       try {
         const r = await rpc('ponto_registrar', { p_pin: pin, p_rotulo: b.dataset.rot }, true);
-        if (r && r.ok) return telaOk(r, dados.nome);
+        if (r && r.ok) return telaOk(r, dados, pin);
         if (r && r.erro === 'DUPLICADO') {
           ocupado = false; document.querySelectorAll('[data-rot]').forEach(x => x.disabled = false);
           return aviso('Você já registrou "' + rotuloDe(r.rotulo) + '" às ' + r.hora + '. Aguarde 2 minutos para repetir.');
@@ -229,19 +229,39 @@
   }
 
   /* Confirmação: tipo, data e hora, comprovante para impressão e volta automática em 5 segundos */
-  function telaOk(r, nome) {
+  /* Batida automática: o PIN identifica e registra a próxima marcação do dia, sem tela de escolha.
+     Recusa uma segunda batida em menos de 2 minutos, para não registrar por engano. */
+  async function registrarAuto(dados, pin) {
+    const SEQ = ROTULOS.map(x => x.k);
+    const marcas = dados.marcas || [];
+    const n = marcas.length;
+    if (n >= SEQ.length) return telaInicial('Todas as batidas de hoje já foram registradas, ' + dados.nome + '. Procure o administrador se precisar corrigir.');
+    if (marcas.length && dados.hora && hm(dados.hora) - hm(marcas[n - 1].hora) < 2) {
+      return telaInicial('Sua última batida foi às ' + marcas[n - 1].hora + '. Aguarde 2 minutos para registrar outra.');
+    }
+    try {
+      const res = await rpc('ponto_registrar', { p_pin: pin, p_rotulo: SEQ[n] }, true);
+      if (res && res.ok) return telaOk(res, dados, pin);
+      return telaInicial(msgPin(res));
+    } catch (e) { return telaInicial(msgErro(e)); }
+  }
+
+  function telaOk(r, dados, pin) {
     parar();
+    const nome = dados.nome;
     montarPublico('<div class="k-wrap">' + cabecalho() +
       '<div class="k-sucesso"><div class="k-check">✓</div><h2 style="margin:6px 0">Ponto registrado</h2>' +
       '<p class="k-marca">' + esc(rotuloDe(r.rotulo)) + '</p>' +
       '<p class="k-grande">' + esc(r.hora) + '</p><p style="margin:4px 0"><b>' + esc(nome) + '</b> · ' + esc(r.data) + '</p>' +
       (r.nsr ? '<p class="k-rod" style="margin:4px 0">Registro nº ' + esc(r.nsr) + '</p>' : '') +
       '<button class="k-tecla k-ok" id="kImp" style="min-height:60px;font-size:18px;margin-top:10px;width:100%;max-width:340px">Imprimir comprovante</button>' +
+      '<button class="k-sair" id="kCorrigirOk" style="margin-top:8px">Pedir correção de batida</button>' +
       '<p class="k-rod" id="kCont" style="margin-top:12px">Voltando em 5 segundos…</p></div>' +
       '<div class="so-impressao"><h3>Hotel Fazenda Oásis</h3><p>Comprovante de registro de ponto</p><p><b>' + esc(nome) + '</b></p>' +
       '<p>' + esc(rotuloDe(r.rotulo)) + '</p><p>' + esc(r.data) + ' às ' + esc(r.hora) + '</p>' + (r.nsr ? '<p>Registro nº ' + esc(r.nsr) + '</p>' : '') + '</div></div>');
     iniciarRelogio();
     document.getElementById('kImp').onclick = () => { try { window.print(); } catch (e) {} };
+    document.getElementById('kCorrigirOk').onclick = () => { parar(); telaCorrecao(dados, pin); };
     let s = 5;
     kCont = setInterval(() => { s--; const el = document.getElementById('kCont'); if (el && s > 0) el.textContent = 'Voltando em ' + s + ' segundos…'; }, 1000);
     kVolta = setTimeout(() => telaInicial(), 5000);

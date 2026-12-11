@@ -66,12 +66,9 @@ def rodar(modo):
         check('incorreto' in F.inner_text('body'), modo + ': PIN errado é recusado')
         check(ponte.sql("select count(*) from esc_ponto_marcacoes where funcionario_id=%s", (fid,))[0][0] == 0, modo + ': nenhuma batida com PIN errado')
 
-        # PIN certo: abre a tela do funcionário, sem precisar de botão
-        teclar(F, PIN); F.wait_for_selector('[data-rot="entrada"]', timeout=10000)
-        check('Total trabalhado hoje' in F.inner_text('body'), modo + ': PIN certo abre a tela de bater ponto')
-        check(F.locator('.k-proxima').count() == 1 and 'Entrada' in F.locator('.k-proxima').inner_text(), modo + ': próxima batida (Entrada) destacada')
-        F.locator('[data-rot="entrada"]').click(); F.wait_for_selector('text=Ponto registrado', timeout=10000)
-        check(ponte.sql("select rotulo||'/'||tipo from esc_ponto_marcacoes where funcionario_id=%s order by id", (fid,))[0][0] == 'entrada/entrada', modo + ': batida Entrada gravada com rótulo e tipo')
+        # PIN certo: registra sozinho a próxima batida do dia (sem tela de escolha)
+        teclar(F, PIN); F.wait_for_selector('text=Ponto registrado', timeout=10000)
+        check(ponte.sql("select rotulo||'/'||tipo from esc_ponto_marcacoes where funcionario_id=%s order by id", (fid,))[0][0] == 'entrada/entrada', modo + ': PIN registra a Entrada automaticamente, com rótulo e tipo')
         check(F.locator('text=Imprimir comprovante').count() == 1, modo + ': confirmação com comprovante')
         check('Registro nº' in F.inner_text('body'), modo + ': comprovante mostra o número do registro (NSR)')
         check(ponte.sql("select nsr is not null from esc_ponto_marcacoes where funcionario_id=%s order by id limit 1", (fid,))[0][0] is True, modo + ': batida gravada com NSR')
@@ -80,26 +77,19 @@ def rodar(modo):
         F.wait_for_selector('.k-teclado', timeout=8000)
         check('Digite seu PIN' in F.inner_text('body'), modo + ': volta automaticamente à tela inicial')
 
-        # Duplicidade acidental: mesma batida em até 2 minutos é recusada
-        teclar(F, PIN); F.wait_for_selector('[data-rot="entrada"]', timeout=10000)
-        F.locator('[data-rot="entrada"]').click(); F.wait_for_timeout(900)
-        check('Você já registrou' in F.inner_text('body'), modo + ': repetir a mesma batida em 2 min é recusado')
-        check(ponte.sql("select count(*) from esc_ponto_marcacoes where funcionario_id=%s", (fid,))[0][0] == 1, modo + ': duplicada não grava nada')
-
-        # Outras batidas: pode registrar fora da ordem prevista (aqui: café antes do almoço)
-        F.locator('[data-rot="cafe_saida"]').click(); F.wait_for_selector('text=Ponto registrado', timeout=10000)
-        check(ponte.sql("select rotulo||'/'||tipo from esc_ponto_marcacoes where funcionario_id=%s order by id desc limit 1", (fid,))[0][0] == 'cafe_saida/saida', modo + ': saída para o café gravada como saída')
+        # Segunda batida em menos de 2 minutos é recusada, sem gravar nada
+        teclar(F, PIN); F.wait_for_selector('text=Aguarde 2 minutos', timeout=10000)
+        check(ponte.sql("select count(*) from esc_ponto_marcacoes where funcionario_id=%s", (fid,))[0][0] == 1, modo + ': batida em menos de 2 min não grava nada')
         F.wait_for_selector('.k-teclado', timeout=8000)
 
-        # Tela individual mostra histórico e total
-        teclar(F, PIN); F.wait_for_selector('[data-rot="entrada"]', timeout=10000)
-        check(F.locator('.k-lin').count() == 2, modo + ': histórico do dia mostra as duas batidas')
-        check(F.locator('.k-feito').count() == 2, modo + ': batidas feitas aparecem marcadas')
-        F.locator('#kSair').click(); F.wait_for_selector('.k-teclado')
+        # Depois de 2 minutos, o próximo PIN registra a saída para o café
+        # espera de verdade os 2 minutos (as marcações não podem ser alteradas para simular o tempo)
+        F.wait_for_timeout(125000)
+        teclar(F, PIN); F.wait_for_selector('text=Ponto registrado', timeout=10000)
+        check(ponte.sql("select rotulo||'/'||tipo from esc_ponto_marcacoes where funcionario_id=%s order by id desc limit 1", (fid,))[0][0] == 'cafe_saida/saida', modo + ': próxima batida é Saída para o café, sem escolher')
 
-        # Pedido de correção pelo funcionário (não altera nada ainda)
-        teclar(F, PIN); F.wait_for_selector('[data-rot="entrada"]', timeout=10000)
-        F.locator('#kCorrigir').click(); F.wait_for_selector('#cJust')
+        # Pedido de correção pelo botão da própria confirmação (não altera nada ainda)
+        F.locator('#kCorrigirOk').click(); F.wait_for_selector('#cJust')
         F.select_option('#cRot', 'almoco_volta'); F.fill('#cJust', 'Esqueci de bater a volta do almoço')
         F.locator('#cEnviar').click(); F.wait_for_selector('text=Pedido enviado', timeout=10000)
         check(ponte.sql("select count(*) from esc_ponto_correcoes where funcionario_id=%s and status='pendente'", (fid,))[0][0] == 1, modo + ': pedido de correção pendente gravado')
