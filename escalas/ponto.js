@@ -568,6 +568,12 @@
       '<button class="btn sm" data-act="pontoImprimir">Imprimir / salvar PDF</button></div>';
     if (!lista.length) return h + '<p class="muted">Nenhum funcionário ativo.</p>';
     if (estado.carregando && !estado.mes) h += '<p class="muted">Carregando marcações…</p>';
+    const geral = lista.reduce((a, f) => {
+      const t = totaisEspelho(linhasEspelho(mesPonto(), estado.marc.filter(m => m.f === f.id), (estado.snap || {})[f.id], hojeISO(), (estado.jornadas || {})[f.id] || null));
+      a.trab += t.trab; a.extra += t.extra; a.falta += t.falta; a.atraso += t.atraso; a.incompletos += t.incompletos; return a;
+    }, { trab: 0, extra: 0, falta: 0, atraso: 0, incompletos: 0 });
+    h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">' + [['Funcionários', lista.length], ['Horas trabalhadas', fmtHM(geral.trab)], ['Horas extras', '+' + fmtHM(geral.extra)], ['Atrasos', fmtHM(geral.atraso)], ['Faltantes', '-' + fmtHM(geral.falta)], ['Dias com batida faltando', geral.incompletos]]
+      .map(([k, v]) => '<span style="background:#f3f4f6;border-radius:8px;padding:6px 10px;font-size:13px"><span class="muted">' + k + ': </span><b>' + v + '</b></span>').join('') + '</div>';
     h += '<div id="pontoEspelho">' + lista.map(f => {
       const tem = estado.pins.indexOf(f.id) >= 0;
       const dias = linhasEspelho(mesPonto(), estado.marc.filter(m => m.f === f.id), (estado.snap || {})[f.id], hojeISO(), (estado.jornadas || {})[f.id] || null);
@@ -575,7 +581,7 @@
         '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:150px"><b>' + esc(f.nome) + '</b> <span class="small muted">' + esc(f.funcao || '') + '</span></div>' +
         '<span style="border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;background:' + (tem ? '#e3f3ec' : '#fdf3dc') + ';color:' + (tem ? PRI : OURO) + '">' + (tem ? 'PIN definido' : 'Sem PIN') + '</span>' +
         '<button class="btn sm' + (tem ? '' : ' pri') + '" data-act="pontoDefinir" data-id="' + esc(f.id) + '" data-nome="' + esc(f.nome) + '">' + (tem ? 'Redefinir PIN' : 'Definir PIN') + '</button></div>' +
-        espelhoFuncionario(dias, jornadaBloco(f)) + '</div>';
+        espelhoFuncionario(dias, cabecalhoEspelho(f) + jornadaBloco(f)) + '</div>';
     }).join('') + '</div>';
     return h;
   }
@@ -628,6 +634,16 @@
         '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px 12px;margin-top:8px">' +
         campo('Cargo', f.funcao) + campo('Departamento', setor) + campo('Login (PIS/NIS)', pr.pis) + campo('CPF', p.cpf) + campo('Telefone', f.telefone) + '</div></div>';
     }).join('');
+  }
+  /* Cabeçalho do espelho: logo, matrícula, cargo, setor e mês de referência */
+  function cabecalhoEspelho(f) {
+    const mat = ((typeof S !== 'undefined' && S.rh) || {})[f.id] || {};
+    const pr = mat.profissionais || {};
+    const mesTxt = mesPonto().slice(5, 7) + '/' + mesPonto().slice(0, 4);
+    const campo = (k, v) => '<div><span class="small muted">' + k + '</span><br><b>' + esc(v || '—') + '</b></div>';
+    return '<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:8px;padding-bottom:8px;border-bottom:1px solid ' + BORDA + '">' +
+      '<img src="logo.png" alt="Hotel Fazenda Oásis" style="height:44px;max-width:100%;object-fit:contain">' +
+      campo('Matrícula', pr.matricula) + campo('Cargo', f.funcao) + campo('Setor', typeof nomeSetor === 'function' ? nomeSetor(f.setorId) : '') + campo('Mês de referência', mesTxt) + '</div>';
   }
   function jornadaBloco(f) {
     const j = (estado.jornadas || {})[f.id];
