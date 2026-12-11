@@ -16,6 +16,9 @@
     SESSAO_INVALIDA: 'Sua sessão de administrador expirou. Entre de novo.',
     SEM_PERMISSAO: 'Só o administrador pode fazer isso.',
     PIN_INVALIDO_DEF: 'O PIN precisa ter 4 números.',
+    HORARIO_INVALIDO: 'Informe o horário de entrada e de saída.',
+    JORNADA_INVALIDA: 'A jornada precisa ter entre 1 e 12 horas de trabalho, descontado o intervalo.',
+    INTERVALO_INVALIDO: 'O intervalo precisa ficar entre 0 e 240 minutos.',
     PIN_EM_USO: 'Este PIN já é usado por outro funcionário. Escolha outro.',
     MUITAS_TENTATIVAS: 'Muitas tentativas seguidas no sistema. Aguarde 5 minutos e tente de novo.',
     ROTULO_INVALIDO: 'Marcação inválida. Atualize a tela e tente de novo.',
@@ -28,7 +31,7 @@
   };
   const msgErro = e => MSG[e && (e.code || e.message)] || ('Algo deu errado: ' + ((e && (e.message || e.code)) || 'tente de novo') + '.');
   const hashBater = () => (location.hash || '').replace('#', '') === 'bater';
-  const estado = { mes: null, marc: [], pins: [], carregando: false, erro: null, corr: null, aud: null, snap: null, erroAba: null, timerPres: null };
+  const estado = { mes: null, marc: [], pins: [], carregando: false, erro: null, corr: null, aud: null, snap: null, jornadas: {}, erroAba: null, timerPres: null };
 
   function rpc(fn, args, semToken) {
     if (typeof Nuvem !== 'undefined' && Nuvem.rpc) return Nuvem.rpc(fn, args, semToken);
@@ -260,6 +263,8 @@
       estado.pins = pins || []; estado.marc = marc || []; estado.mes = mes;
     } catch (e) { estado.erro = msgErro(e); estado.mes = mes; }
     finally { estado.carregando = false; }
+    try { const js = await rpc('ponto_listar_jornadas'); estado.jornadas = {}; (js || []).forEach(j => { estado.jornadas[j.f] = j; }); }
+    catch (e) { estado.jornadas = {}; }
     /* publica a situação dos dias para o espelho do funcionário (não bloqueia a tela) */
     try {
       estado.snap = snapshotMes(mes);
@@ -481,7 +486,7 @@
     return snap;
   }
   /* Uma linha por dia do mês. marcas: [{dia, hora, tipo, o}] ordenadas por hora. cal: {t: {dia: tipo}, f: {dia: feriado}} */
-  function linhasEspelho(mes, marcas, cal, hoje) {
+  function linhasEspelho(mes, marcas, cal, hoje, jor) {
     const porDia = {};
     (marcas || []).forEach(m => { (porDia[m.dia] = porDia[m.dia] || []).push(m); });
     const dim = new Date(Date.UTC(+mes.slice(0, 4), +mes.slice(5, 7), 0)).getUTCDate();
@@ -498,14 +503,15 @@
       let sit;
       if (trabalhou) sit = fer ? 'Feriado trabalhado' : tp === 'folga' ? 'Trabalhou (folga)' : 'Trabalhado';
       else if (fer) sit = 'Feriado · ' + fer;
-      else if (tp === 'trab' || tp === 'semvt') sit = !passou ? (dt === hoje ? 'Hoje' : 'Escalado') : 'Falta';
+      else if (tp === 'trab' || tp === 'semvt') sit = !passou ? (dt === hoje ? 'Hoje' : 'Escalado') : (jor ? 'Falta' : 'Sem jornada cadastrada');
       else sit = SIT_TIPO[tp] || '—';
       let carga = null;
-      if (tp === 'trab' || tp === 'semvt' || tp === 'falta') carga = fer ? 0 : CARGA;
+      if (tp === 'trab' || tp === 'semvt' || tp === 'falta') carga = fer ? 0 : (jor ? jor.carga : null);
       else if (SEM_CARGA.indexOf(tp) >= 0 || fer) carga = 0;
       const conta = passou && carga != null;
       const saldo = conta ? min - carga : 0;
-      dias.push({ dt, ds: DIAS_SEM[new Date(dt + 'T12:00:00').getDay()], tp, sit, ms, min, trabalhou, carga, passou,
+      const atraso = jor && passou && ms.length && ms[0].tipo === 'entrada' && (tp === 'trab' || tp === 'semvt') && !fer ? Math.max(0, hm(ms[0].hora) - hm(jor.entrada)) : 0;
+      dias.push({ dt, jorTxt: jor ? jor.entrada + '–' + jor.saida : '—', atraso, ds: DIAS_SEM[new Date(dt + 'T12:00:00').getDay()], tp, sit, ms, min, trabalhou, carga, passou,
         incompleto: ms.length % 2 === 1, extra: conta && saldo > 0 ? saldo : 0, falta: conta && saldo < 0 ? -saldo : 0 });
     }
     return dias;
@@ -513,7 +519,7 @@
   function totaisEspelho(dias) {
     const soma = k => dias.reduce((a, d) => a + (d[k] || 0), 0);
     return {
-      trab: soma('min'), extra: soma('extra'), falta: soma('falta'),
+      trab: soma('min'), extra: soma('extra'), falta: soma('falta'), atraso: soma('atraso'),
       dias: dias.filter(d => d.trabalhou).length,
       folgas: dias.filter(d => d.tp === 'folga' && d.passou).length,
       faltas: dias.filter(d => d.sit === 'Falta').length,
@@ -523,7 +529,7 @@
   function tabelaEspelho(dias) {
     const TH = 'padding:6px 5px;text-align:left;white-space:nowrap;font-size:11px;font-weight:700;border-bottom:2px solid ' + BORDA;
     const TD = 'padding:6px 5px;white-space:nowrap;font-size:12px;border-bottom:1px solid ' + BORDA;
-    const heads = ['Data', 'Dia', 'Situação', 'Jornada', 'E1', 'S1', 'E2', 'S2', 'E3', 'S3', 'Trabalhado', 'Extras', 'Faltantes'];
+    const heads = ['Data', 'Dia', 'Situação', 'Jornada', 'E1', 'S1', 'E2', 'S2', 'E3', 'S3', 'Atrasos', 'Trabalhado', 'Extras', 'Faltantes'];
     const cor = s => /Falta/.test(s) ? '#b91c1c' : /Trabalhad/.test(s) ? PRI : /Feriado/.test(s) ? OURO : '#6b7280';
     let h = '<div style="overflow-x:auto;-webkit-overflow-scrolling:touch;margin-top:8px"><table style="border-collapse:collapse;width:100%;min-width:760px">';
     h += '<thead><tr>' + heads.map(x => '<th style="' + TH + '">' + x + '</th>').join('') + '</tr></thead><tbody>';
@@ -534,8 +540,9 @@
         '<td style="' + TD + '">' + d.dt.slice(8) + '/' + d.dt.slice(5, 7) + '</td>' +
         '<td style="' + TD + '">' + d.ds + '</td>' +
         '<td style="' + TD + 'color:' + cor(d.sit) + ';font-weight:600">' + esc(d.sit) + (d.incompleto ? ' ⚠' : '') + '</td>' +
-        '<td style="' + TD + '">' + (d.carga ? fmtHM(d.carga) : '—') + '</td>' +
+        '<td style="' + TD + '">' + esc(d.jorTxt) + '</td>' +
         slots.map(s => '<td style="' + TD + '">' + esc(s) + '</td>').join('') +
+        '<td style="' + TD + '">' + (d.atraso ? fmtHM(d.atraso) : '—') + '</td>' +
         '<td style="' + TD + '">' + (d.trabalhou ? fmtHM(d.min) : '—') + '</td>' +
         '<td style="' + TD + '">' + (d.extra ? '+' + fmtHM(d.extra) : '—') + '</td>' +
         '<td style="' + TD + '">' + (d.falta ? '-' + fmtHM(d.falta) : '—') + '</td></tr>';
@@ -543,17 +550,18 @@
     const t = totaisEspelho(dias);
     h += '</tbody><tfoot><tr><td colspan="10" style="' + TD + 'font-weight:700">Totais: ' + t.dias + ' dia(s) trabalhado(s) · folgas ' + t.folgas + ' · faltas ' + t.faltas +
       (t.incompletos ? ' · batidas faltando em ' + t.incompletos + ' dia(s)' : '') + '</td>' +
+      '<td style="' + TD + 'font-weight:700">' + fmtHM(t.atraso) + '</td>' +
       '<td style="' + TD + 'font-weight:700">' + fmtHM(t.trab) + '</td>' +
       '<td style="' + TD + 'font-weight:700">+' + fmtHM(t.extra) + '</td>' +
       '<td style="' + TD + 'font-weight:700">-' + fmtHM(t.falta) + '</td></tr></tfoot></table></div>';
     return h;
   }
-  function espelhoFuncionario(dias) {
+  function espelhoFuncionario(dias, extra) {
     const t = totaisEspelho(dias);
     const chip = (x, c) => '<span style="background:#f3f4f6;color:' + (c || '#374151') + ';border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600">' + x + '</span>';
-    return '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">' +
+    return (extra || '') + '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">' +
       chip(t.dias + (t.dias === 1 ? ' dia trabalhado' : ' dias trabalhados')) + chip('Trabalhado ' + fmtHM(t.trab)) +
-      chip('Extras +' + fmtHM(t.extra), PRI) + chip('Faltantes -' + fmtHM(t.falta), '#b91c1c') + '</div>' + tabelaEspelho(dias);
+      chip('Atrasos ' + fmtHM(t.atraso)) + chip('Extras +' + fmtHM(t.extra), PRI) + chip('Faltantes -' + fmtHM(t.falta), '#b91c1c') + '</div>' + tabelaEspelho(dias);
   }
   function vMarcacoes(lista) {
     let h = '<div class="row mb" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="pontoCsv">Exportar para Excel (CSV)</button>' +
@@ -562,12 +570,12 @@
     if (estado.carregando && !estado.mes) h += '<p class="muted">Carregando marcações…</p>';
     h += '<div id="pontoEspelho">' + lista.map(f => {
       const tem = estado.pins.indexOf(f.id) >= 0;
-      const dias = linhasEspelho(mesPonto(), estado.marc.filter(m => m.f === f.id), (estado.snap || {})[f.id], hojeISO());
+      const dias = linhasEspelho(mesPonto(), estado.marc.filter(m => m.f === f.id), (estado.snap || {})[f.id], hojeISO(), (estado.jornadas || {})[f.id] || null);
       return '<div class="card mb" style="padding:12px;border:1px solid ' + BORDA + '">' +
         '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:150px"><b>' + esc(f.nome) + '</b> <span class="small muted">' + esc(f.funcao || '') + '</span></div>' +
         '<span style="border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;background:' + (tem ? '#e3f3ec' : '#fdf3dc') + ';color:' + (tem ? PRI : OURO) + '">' + (tem ? 'PIN definido' : 'Sem PIN') + '</span>' +
         '<button class="btn sm' + (tem ? '' : ' pri') + '" data-act="pontoDefinir" data-id="' + esc(f.id) + '" data-nome="' + esc(f.nome) + '">' + (tem ? 'Redefinir PIN' : 'Definir PIN') + '</button></div>' +
-        espelhoFuncionario(dias) + '</div>';
+        espelhoFuncionario(dias, jornadaBloco(f)) + '</div>';
     }).join('') + '</div>';
     return h;
   }
@@ -621,6 +629,37 @@
         campo('Cargo', f.funcao) + campo('Departamento', setor) + campo('Login (PIS/NIS)', pr.pis) + campo('CPF', p.cpf) + campo('Telefone', f.telefone) + '</div></div>';
     }).join('');
   }
+  function jornadaBloco(f) {
+    const j = (estado.jornadas || {})[f.id];
+    const txt = j ? 'Jornada prevista: <b>' + esc(j.entrada) + ' às ' + esc(j.saida) + '</b> · intervalo ' + j.intervalo + ' min · carga ' + fmtHM(j.carga)
+      : '<b>Sem jornada cadastrada.</b> Atrasos, faltas e extras não são calculados para este funcionário.';
+    return '<div class="small" style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px"><span>' + txt + '</span>' +
+      '<button class="btn sm" data-act="pontoJornada" data-id="' + esc(f.id) + '" data-nome="' + esc(f.nome) + '">' + (j ? 'Alterar jornada' : 'Cadastrar jornada') + '</button></div>';
+  }
+  function abrirJornada(fid, nome) {
+    const j = (estado.jornadas || {})[fid] || { entrada: '09:00', saida: '18:00', intervalo: 60 };
+    const w = abrirModal('<div class="mh">Jornada — ' + esc(nome) + '</div><div class="mbd">' +
+      '<label class="small" style="display:block">Entrada<input id="jEnt" type="time" value="' + esc(j.entrada) + '" style="width:100%;margin-top:3px"></label>' +
+      '<label class="small" style="display:block;margin-top:10px">Saída<input id="jSai" type="time" value="' + esc(j.saida) + '" style="width:100%;margin-top:3px"></label>' +
+      '<label class="small" style="display:block;margin-top:10px">Intervalo (minutos)<input id="jInt" type="number" min="0" max="240" value="' + j.intervalo + '" style="width:100%;margin-top:3px"></label>' +
+      '<p class="small muted" id="jCarga"></p><div id="jErro" class="small" style="color:#b91c1c;min-height:16px"></div></div>' +
+      '<div class="mf"><button class="btn" data-av="cancelar">Cancelar</button><button class="btn pri" data-av="ok">Salvar jornada</button></div>', true);
+    const calc = () => {
+      const c = hm(w.querySelector('#jSai').value) - hm(w.querySelector('#jEnt').value) - (+w.querySelector('#jInt').value || 0);
+      w.querySelector('#jCarga').textContent = c > 0 ? 'Carga diária: ' + fmtHM(c) : 'A saída precisa ser depois da entrada, descontado o intervalo.';
+    };
+    ['jEnt', 'jSai', 'jInt'].forEach(id => { w.querySelector('#' + id).oninput = calc; });
+    calc();
+    w.querySelector('[data-av="cancelar"]').onclick = () => fecharModal(w);
+    w.querySelector('[data-av="ok"]').onclick = async () => {
+      try {
+        await rpc('ponto_salvar_jornada', { p_funcionario: fid, p_entrada: w.querySelector('#jEnt').value, p_saida: w.querySelector('#jSai').value, p_intervalo: +w.querySelector('#jInt').value });
+        fecharModal(w); toast('Jornada salva.');
+        await carregar(); root.render();
+      } catch (e) { w.querySelector('#jErro').textContent = msgErro(e); }
+    };
+  }
+
   function definirPin(id, nome) {
     const w = abrirModal('<div class="mh">PIN de ' + esc(nome) + '</div><div class="mbd"><p class="small muted">8 números. O funcionário usa este PIN para bater o ponto. Anote e entregue em particular.</p>' +
       '<label class="small" style="display:block">Novo PIN<input id="pinNovo" type="password" inputmode="numeric" autocomplete="off" maxlength="4" style="width:100%;margin-top:3px;font-size:20px;letter-spacing:6px"></label>' +
@@ -641,6 +680,7 @@
   function acao(el) {
     const a = el.dataset.act;
     if (a === 'pontoDefinir') return definirPin(el.dataset.id, el.dataset.nome);
+    if (a === 'pontoJornada') return abrirJornada(el.dataset.id, el.dataset.nome);
     if (a === 'pontoCopiarLink') {
       const txt = el.dataset.link;
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(() => toast('Link copiado.'), () => toast(txt));

@@ -7,7 +7,7 @@ set -e
 # liga o PostgreSQL local, se estiver parado
 pg_lsclusters 2>/dev/null | grep -q " online " || { pg_ctlcluster 16 main start 2>/dev/null || true; sleep 2; }
 AQUI="$(cd "$(dirname "$0")" && pwd)"; SQL="$AQUI/../../sql"; DB="${1:-e2e}"
-TMP="$(mktemp -d)"; cp "$AQUI/base.sql" "$AQUI/dados.sql" "$SQL/acesso_funcionarios.sql" "$SQL/usuarios_permissoes.sql" "$SQL/atestados.sql" "$SQL/contratos_assinatura.sql" "$SQL/contratos_protecao.sql" "$SQL/permissoes_granulares.sql" "$SQL/atestados_analise.sql" "$SQL/rh.sql" "$SQL/cadastro_funcionario.sql" "$SQL/fechamento_competencias.sql" "$SQL/ponto.sql" "$SQL/ponto_v2.sql" "$SQL/ponto_v3.sql" "$SQL/ponto_v4.sql" "$SQL/ponto_v5.sql" "$TMP/"; chmod -R a+rX "$TMP"
+TMP="$(mktemp -d)"; cp "$AQUI/base.sql" "$AQUI/dados.sql" "$SQL/acesso_funcionarios.sql" "$SQL/usuarios_permissoes.sql" "$SQL/atestados.sql" "$SQL/contratos_assinatura.sql" "$SQL/contratos_protecao.sql" "$SQL/permissoes_granulares.sql" "$SQL/atestados_analise.sql" "$SQL/rh.sql" "$SQL/cadastro_funcionario.sql" "$SQL/fechamento_competencias.sql" "$SQL/ponto.sql" "$SQL/ponto_v2.sql" "$SQL/ponto_v3.sql" "$SQL/ponto_v4.sql" "$SQL/ponto_v5.sql" "$SQL/ponto_v6.sql" "$TMP/"; chmod -R a+rX "$TMP"
 p() { su postgres -c "psql -q -v ON_ERROR_STOP=1 $*" >/dev/null 2>&1 || { echo "falhou: psql $*"; su postgres -c "psql -v ON_ERROR_STOP=1 $*" 2>&1 | tail -5; exit 1; }; }
 p "-c 'drop database if exists $DB'"; p "-c 'create database $DB'"
 p "-d $DB -f $TMP/base.sql"; p "-d $DB -f $TMP/acesso_funcionarios.sql"
@@ -22,5 +22,5 @@ p "-d $DB -f $TMP/dados.sql"
 [ "$2" = "antes" ] || [ "$2" = "sem_atestados" ] || p "-d $DB -f $TMP/rh.sql"
 [ "$2" = "antes" ] || [ "$2" = "sem_atestados" ] || p "-d $DB -f $TMP/cadastro_funcionario.sql"
 [ "$2" = "antes" ] || [ "$2" = "sem_atestados" ] || p "-d $DB -f $TMP/fechamento_competencias.sql"
-[ "$2" = "antes" ] || [ "$2" = "sem_atestados" ] || { p "-d $DB -f $TMP/ponto.sql"; p "-d $DB -f $TMP/ponto_v2.sql"; p "-d $DB -f $TMP/ponto_v3.sql"; p "-d $DB -f $TMP/ponto_v4.sql"; p "-d $DB -f $TMP/ponto_v5.sql"; }
+[ "$2" = "antes" ] || [ "$2" = "sem_atestados" ] || { p "-d $DB -f $TMP/ponto.sql"; p "-d $DB -f $TMP/ponto_v2.sql"; p "-d $DB -f $TMP/ponto_v3.sql"; p "-d $DB -f $TMP/ponto_v4.sql"; p "-d $DB -f $TMP/ponto_v5.sql"; p "-d $DB -f $TMP/ponto_v6.sql"; }
 rm -rf "$TMP"; echo "banco local $DB pronto${2:+ (estado anterior à migração)}"
