@@ -127,7 +127,7 @@
       ocupado = true; pintar();
       try {
         const r = await rpc('ponto_identificar', { p_pin: pin }, true);
-        if (r && r.ok) return telaEspelho(r, pin);
+        if (r && r.ok) return telaFuncionario(r, pin);
         return telaInicial(msgPin(r));
       } catch (e) { return telaInicial(msgErro(e)); }
     }
@@ -160,7 +160,6 @@
         ? marcas.map(m => '<div class="k-lin"><span>' + esc(m.r ? rotuloDe(m.r) : (m.tipo === 'entrada' ? 'Entrada' : 'Saída')) + '</span><b>' + esc(m.hora) + '</b></div>').join('')
         : '<p class="k-rod">Nenhuma marcação hoje.</p>') + '</div>' +
       '<div class="k-total">Total trabalhado hoje: <b>' + fmtHM(totalMin(marcas)) + '</b></div>' +
-      '<button class="k-sair" id="kVerEsp" style="margin-top:10px">Ver meu espelho</button>' +
       '<button class="k-sair" id="kCorrigir" style="margin-top:10px">Pedir correção de batida</button>' +
       '<button class="k-sair" id="kSair">Sair</button><div id="kAviso" class="k-aviso"></div></div>');
     iniciarRelogio();
@@ -168,7 +167,6 @@
     reiniciarOcioso();
     document.querySelector('.k-wrap').addEventListener('pointerdown', reiniciarOcioso);
     document.getElementById('kSair').onclick = () => telaInicial();
-    document.getElementById('kVerEsp').onclick = () => telaEspelho(dados, pin);
     document.getElementById('kCorrigir').onclick = () => telaCorrecao(dados, pin);
     const aviso = t => { const el = document.getElementById('kAviso'); if (el) el.textContent = t || ''; };
     document.querySelectorAll('[data-rot]').forEach(b => b.onclick = async () => {
@@ -557,37 +555,6 @@
       chip(t.dias + (t.dias === 1 ? ' dia trabalhado' : ' dias trabalhados')) + chip('Trabalhado ' + fmtHM(t.trab)) +
       chip('Extras +' + fmtHM(t.extra), PRI) + chip('Faltantes -' + fmtHM(t.falta), '#b91c1c') + '</div>' + tabelaEspelho(dias);
   }
-  /* Espelho do próprio funcionário, aberto pelo PIN (pode trocar o mês). Não mostra nenhum outro funcionário. */
-  async function telaEspelho(dados, pin, mes) {
-    parar();
-    const mm = mes || hojeISO().slice(0, 7);
-    montarPublico('<div class="k-wrap">' + cabecalho() +
-      '<div class="k-nome">' + esc(dados.nome) + '</div>' +
-      '<div style="margin:8px 0"><label class="k-rod">Mês <input type="month" id="kMes" value="' + mm + '"></label></div>' +
-      '<div id="kEsp"><p class="k-rod">Carregando espelho…</p></div>' +
-      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">' +
-      '<button class="k-sair" id="kBater" style="flex:1">Bater ponto</button><button class="k-sair" id="kSair" style="flex:1">Sair</button></div>' +
-      '<div id="kAviso" class="k-aviso"></div></div>');
-    iniciarRelogio();
-    const reiniciarOcioso = () => { clearTimeout(kOcioso); kOcioso = setTimeout(() => telaInicial(), 60000); };
-    reiniciarOcioso();
-    document.querySelector('.k-wrap').addEventListener('pointerdown', reiniciarOcioso);
-    document.getElementById('kSair').onclick = () => telaInicial();
-    document.getElementById('kBater').onclick = () => telaFuncionario(dados, pin);
-    const aviso = t => { const el = document.getElementById('kAviso'); if (el) el.textContent = t || ''; };
-    const carregarMes = async m => {
-      try {
-        const d = await rpc('ponto_espelho_pin', { p_pin: pin, p_mes: m }, true);
-        if (!d || !d.ok) return telaInicial(msgPin(d));
-        const el = document.getElementById('kEsp');
-        if (el) el.innerHTML = espelhoFuncionario(linhasEspelho(m, d.marcas || [], d.calendario || null, hojeISO()));
-        aviso(d.calendario ? '' : 'A escala deste mês ainda não foi publicada: as situações dos dias aparecem depois.');
-      } catch (e) { aviso(msgErro(e)); }
-    };
-    document.getElementById('kMes').onchange = ev => { if (/^\d{4}-\d{2}$/.test(ev.target.value)) carregarMes(ev.target.value); };
-    carregarMes(mm);
-  }
-
   function vMarcacoes(lista) {
     let h = '<div class="row mb" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="pontoCsv">Exportar para Excel (CSV)</button>' +
       '<button class="btn sm" data-act="pontoImprimir">Imprimir / salvar PDF</button></div>';
