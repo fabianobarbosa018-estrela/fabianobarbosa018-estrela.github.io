@@ -9,7 +9,7 @@ from ponte_local import Ponte, preparar_banco
 
 BASE = "http://127.0.0.1:8765/index.html"
 falhas, erros = [], []
-PIN = "12345678"
+PIN = "1234"
 
 
 def check(cond, msg):
@@ -40,12 +40,12 @@ def rodar(modo):
         A.goto(BASE); A.wait_for_selector('#fLogin'); A.fill('#loginSenha', 'admin-local-1'); A.click('#fLogin button[type=submit]'); A.wait_for_selector('#nav a')
         A.goto(BASE + '#ponto'); A.wait_for_timeout(1500)
 
-        # Admin define PIN: 4 dígitos é recusado; 8 dígitos é aceito e não fica em texto puro
+        # Admin define PIN: 3 dígitos é recusado; 4 dígitos é aceito e não fica em texto puro
         A.locator('[data-act="pontoDefinir"][data-id="%s"]' % fid).first.click(); A.wait_for_selector('#pinNovo')
-        A.fill('#pinNovo', '1234'); A.locator('#modals .mbg').last.locator('[data-av="ok"]').click(); A.wait_for_timeout(600)
-        check(ponte.sql("select count(*) from esc_ponto_pins where funcionario_id=%s", (fid,))[0][0] == 0, modo + ': PIN com 4 dígitos é recusado')
+        A.fill('#pinNovo', '123'); A.locator('#modals .mbg').last.locator('[data-av="ok"]').click(); A.wait_for_timeout(600)
+        check(ponte.sql("select count(*) from esc_ponto_pins where funcionario_id=%s", (fid,))[0][0] == 0, modo + ': PIN com 3 dígitos é recusado')
         A.fill('#pinNovo', PIN); A.locator('#modals .mbg').last.locator('[data-av="ok"]').click(); A.wait_for_timeout(600)
-        check(ponte.sql("select count(*) from esc_ponto_pins where funcionario_id=%s", (fid,))[0][0] == 1, modo + ': PIN de 8 dígitos salvo')
+        check(ponte.sql("select count(*) from esc_ponto_pins where funcionario_id=%s", (fid,))[0][0] == 1, modo + ': PIN de 4 dígitos salvo')
         check(ponte.sql("select hash <> %s from esc_ponto_pins where funcionario_id=%s", (PIN, fid))[0][0] is True, modo + ': PIN não fica em texto puro no banco')
 
         F = b.new_context(viewport={'width': tam[0], 'height': tam[1]}, is_mobile=tam[2], has_touch=tam[2]).new_page()
@@ -58,7 +58,7 @@ def rodar(modo):
         check(F.locator('[data-pf]').count() == 0 and 'Ana' not in corpo, modo + ': tela inicial não mostra lista de nomes')
         check('Hotel Fazenda Oásis' in corpo and F.locator('img.k-logo').count() == 1, modo + ': tela inicial mostra nome e logo do hotel')
         check(F.locator('#kHora').inner_text().count(':') == 2 and F.locator('#kData').inner_text().strip() != '', modo + ': relógio e data ao vivo')
-        check(F.locator('.k-dot').count() == 8 and F.locator('.k-dot.on').count() == 0, modo + ': 8 posições de PIN, todas ocultas no início')
+        check(F.locator('.k-dot').count() == 4 and F.locator('.k-dot.on').count() == 0, modo + ': 4 posições de PIN, todas ocultas no início')
         check(sem_rolagem(F), modo + ': tela inicial sem rolagem horizontal')
 
         # PIN errado: identifica sozinho ao completar 8 e mostra aviso

@@ -15,7 +15,7 @@
     SEM_CONEXAO: 'Sem conexão com o sistema. Tente de novo em instantes.',
     SESSAO_INVALIDA: 'Sua sessão de administrador expirou. Entre de novo.',
     SEM_PERMISSAO: 'Só o administrador pode fazer isso.',
-    PIN_INVALIDO_DEF: 'O PIN precisa ter 8 números.',
+    PIN_INVALIDO_DEF: 'O PIN precisa ter 4 números.',
     PIN_EM_USO: 'Este PIN já é usado por outro funcionário. Escolha outro.',
     MUITAS_TENTATIVAS: 'Muitas tentativas seguidas no sistema. Aguarde 5 minutos e tente de novo.',
     ROTULO_INVALIDO: 'Marcação inválida. Atualize a tela e tente de novo.',
@@ -108,7 +108,7 @@
   const msgPin = r => MSG[r && r.erro] || MSG.PIN_INVALIDO;
   async function publico() { telaInicial(); }
 
-  /* Teclado: digite o PIN pessoal (8 dígitos). Ao completar 8, identifica sozinho. PINs antigos (4 a 7) usam o botão Entrar. */
+  /* Teclado: digite o PIN pessoal (4 dígitos). Ao completar 4, identifica sozinho. PINs antigos (5 a 8) usam o botão Entrar. */
   function telaInicial(aviso) {
     parar();
     let pin = '', ocupado = false;
@@ -117,10 +117,10 @@
       '<div class="k-teclado">' + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => '<button class="k-tecla" data-n="' + n + '">' + n + '</button>').join('') +
       '<button class="k-tecla k-sec" data-apagar aria-label="Apagar">⌫</button><button class="k-tecla" data-n="0">0</button>' +
       '<button class="k-tecla k-ok" id="kEntrar" disabled>Entrar</button></div>' +
-      '<p class="k-rod" style="margin-top:14px">Digite seu PIN pessoal de 8 dígitos.</p></div>');
+      '<p class="k-rod" style="margin-top:14px">Digite seu PIN pessoal de 4 dígitos.</p></div>');
     iniciarRelogio();
     const pintar = () => {
-      document.getElementById('kPin').innerHTML = Array.from({ length: 8 }, (_, i) => '<span class="k-dot' + (i < pin.length ? ' on' : '') + '"></span>').join('');
+      document.getElementById('kPin').innerHTML = Array.from({ length: 4 }, (_, i) => '<span class="k-dot' + (i < pin.length ? ' on' : '') + '"></span>').join('');
       document.getElementById('kEntrar').disabled = ocupado || pin.length < 4;
     };
     async function identificar() {
@@ -134,7 +134,7 @@
     document.querySelectorAll('[data-n]').forEach(b => b.onclick = () => {
       if (ocupado || pin.length >= 8) return;
       pin += b.dataset.n; pintar();
-      if (pin.length === 8) identificar();
+      if (pin.length === 4) identificar();
     });
     document.querySelector('[data-apagar]').onclick = () => { if (!ocupado) { pin = pin.slice(0, -1); pintar(); } };
     document.getElementById('kEntrar').onclick = () => { if (!ocupado && pin.length >= 4) identificar(); };
@@ -452,7 +452,7 @@
     const link = location.origin + location.pathname + '#bater';
     const pendentes = estado.corr ? estado.corr.filter(c => c.status === 'pendente').length : 0;
     const abas = [['marc', 'Marcações do mês'], ['pres', 'Presença agora'], ['corr', 'Correções' + (pendentes ? ' (' + pendentes + ')' : '')], ['aud', 'Auditoria'], ['cad', 'Cadastro']];
-    let h = '<div class="row mb"><div><h1>Ponto</h1><p class="sub" style="margin:0">Cada funcionário bate o ponto com o próprio PIN de 8 dígitos, na tela de bater ponto.</p></div></div>';
+    let h = '<div class="row mb"><div><h1>Ponto</h1><p class="sub" style="margin:0">Cada funcionário bate o ponto com o próprio PIN de 4 dígitos, na tela de bater ponto.</p></div></div>';
     h += '<div class="card mb" style="padding:12px"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
       '<div style="flex:1;min-width:200px"><div class="small muted">Tela de bater ponto (tablet ou celular do hotel)</div><div style="font-weight:700;word-break:break-all">' + esc(link) + '</div></div>' +
       '<button class="btn" data-act="pontoCopiarLink" data-link="' + esc(link) + '">Copiar link</button>' +
@@ -623,13 +623,13 @@
   }
   function definirPin(id, nome) {
     const w = abrirModal('<div class="mh">PIN de ' + esc(nome) + '</div><div class="mbd"><p class="small muted">8 números. O funcionário usa este PIN para bater o ponto. Anote e entregue em particular.</p>' +
-      '<label class="small" style="display:block">Novo PIN<input id="pinNovo" type="password" inputmode="numeric" autocomplete="off" maxlength="8" style="width:100%;margin-top:3px;font-size:20px;letter-spacing:6px"></label>' +
+      '<label class="small" style="display:block">Novo PIN<input id="pinNovo" type="password" inputmode="numeric" autocomplete="off" maxlength="4" style="width:100%;margin-top:3px;font-size:20px;letter-spacing:6px"></label>' +
       '<div id="pinErro" class="small" style="color:#b91c1c;min-height:16px"></div></div>' +
       '<div class="mf"><button class="btn" data-av="cancelar">Cancelar</button><button class="btn pri" data-av="ok">Salvar PIN</button></div>');
     w.querySelector('[data-av="cancelar"]').onclick = () => fecharModal(w);
     w.querySelector('[data-av="ok"]').onclick = async () => {
       const pin = (w.querySelector('#pinNovo').value || '').trim();
-      if (!/^[0-9]{8}$/.test(pin)) { w.querySelector('#pinErro').textContent = MSG.PIN_INVALIDO_DEF; return; }
+      if (!/^[0-9]{4}$/.test(pin)) { w.querySelector('#pinErro').textContent = MSG.PIN_INVALIDO_DEF; return; }
       try {
         await rpc('ponto_definir_pin', { p_funcionario: id, p_pin: pin });
         fecharModal(w); toast('PIN de ' + nome + ' salvo.');
