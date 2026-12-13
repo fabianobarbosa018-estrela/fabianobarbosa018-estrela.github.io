@@ -33,12 +33,14 @@
     MES_NAO_FECHADO: 'Este mês não está fechado.',
     MES_EM_ANDAMENTO: 'Só dá para fechar um mês depois que ele terminar.',
     MES_INVALIDO: 'Escolha um mês válido.',
+    TIPO_INVALIDO: 'Escolha o tipo de pedido.',
+    PERIODO_INVALIDO: 'O período precisa começar antes do fim e ter no máximo 31 dias.',
     JUSTIFICATIVA_CURTA_ADM: 'Escreva a justificativa com pelo menos 10 letras.',
   };
   const msgErro = e => MSG[e && (e.code || e.message)] || ('Algo deu errado: ' + ((e && (e.message || e.code)) || 'tente de novo') + '.');
   const hashBater = () => (location.hash || '').replace('#', '') === 'bater';
   const estado = { mes: null, marc: [], pins: [], carregando: false, erro: null, corr: null, aud: null, snap: null, jornadas: {}, erroAba: null, timerPres: null,
-    fech: null, filtroPres: 'todos', fFunc: '', fSetor: '' };
+    fech: null, just: null, filtroPres: 'todos', fFunc: '', fSetor: '' };
 
   function rpc(fn, args, semToken) {
     if (typeof Nuvem !== 'undefined' && Nuvem.rpc) return Nuvem.rpc(fn, args, semToken);
@@ -54,6 +56,7 @@
     { k: 'almoco_volta', t: 'Retorno do almoço' },
     { k: 'expediente_saida', t: 'Saída do expediente' },
   ];
+  const TIPOS_PEDIDO = [{ k: 'corr', t: 'Batida esquecida ou errada' }, { k: 'atraso', t: 'Justificar atraso' }, { k: 'falta', t: 'Justificar falta' }, { k: 'atestado', t: 'Atestado (período)' }];
   const rotuloDe = k => (ROTULOS.find(r => r.k === k) || {}).t || 'Marcação';
   const hmMin = x => (+String(x).slice(0, 2)) * 60 + (+String(x).slice(3, 5));
   function totalMin(marcas) {
@@ -195,33 +198,51 @@
     });
   }
 
-  /* Pedido de correção: o funcionário escolhe o dia, a batida e a hora certa, com justificativa. O administrador decide. */
+  /* Pedido do funcionário: batida esquecida ou errada, justificativa de atraso ou falta, ou atestado de um período.
+     Nada disso altera as batidas; o administrador decide. */
   function telaCorrecao(dados, pin) {
     parar();
     let ocupado = false;
-    const dias = [];
     const hoje = new Date();
-    for (let i = 0; i <= 7; i++) { const d = new Date(hoje); d.setDate(d.getDate() - i); dias.push(d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate())); }
+    const iso = d => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+    const hojeS = iso(hoje);
+    const menos = n => { const d = new Date(hoje); d.setDate(d.getDate() - n); return iso(d); };
     const agora = pad2(hoje.getHours()) + ':' + pad2(hoje.getMinutes());
+    const inp = 'style="width:100%;min-height:52px;font-size:17px;margin-top:4px"';
+    const campo = (rot, html) => '<label style="font-weight:700">' + rot + html + '</label>';
     montarPublico('<div class="k-wrap">' + cabecalho() +
-      '<div class="k-nome">Pedir correção</div><p class="k-rod" style="margin-top:0">' + esc(dados.nome) + '. O administrador vai analisar o seu pedido.</p>' +
+      '<div class="k-nome">Fazer um pedido</div><p class="k-rod" style="margin-top:0">' + esc(dados.nome) + '. O administrador vai analisar o seu pedido.</p>' +
       '<div class="k-hist" style="display:grid;gap:12px">' +
-      '<label style="font-weight:700">Dia<select id="cDia" style="width:100%;min-height:52px;font-size:17px;margin-top:4px">' + dias.map((d, i) => '<option value="' + d + '">' + (i === 0 ? 'Hoje' : (i === 1 ? 'Ontem' : d.slice(8, 10) + '/' + d.slice(5, 7))) + '</option>').join('') + '</select></label>' +
-      '<label style="font-weight:700">Batida<select id="cRot" style="width:100%;min-height:52px;font-size:17px;margin-top:4px">' + ROTULOS.map(r => '<option value="' + r.k + '">' + esc(r.t) + '</option>').join('') + '</select></label>' +
-      '<label style="font-weight:700">Hora certa<input id="cHora" type="time" value="' + agora + '" style="width:100%;min-height:52px;font-size:17px;margin-top:4px"></label>' +
-      '<label style="font-weight:700">Justificativa<textarea id="cJust" rows="3" placeholder="Ex.: esqueci de bater a saída do almoço" style="width:100%;font-size:16px;margin-top:4px"></textarea></label>' +
+      campo('Tipo de pedido', '<select id="cTipo" ' + inp + '>' + TIPOS_PEDIDO.map(t => '<option value="' + t.k + '">' + esc(t.t) + '</option>').join('') + '</select>') +
+      campo('Dia', '<input id="cDia" type="date" value="' + hojeS + '" min="' + menos(7) + '" max="' + hojeS + '" ' + inp + '>') +
+      '<div id="cFimBloco" hidden>' + campo('Até o dia (se for mais de um)', '<input id="cDiaFim" type="date" value="" min="' + menos(30) + '" max="' + hojeS + '" ' + inp + '>') + '</div>' +
+      '<div id="cCorrBloco">' + campo('Batida', '<select id="cRot" ' + inp + '>' + ROTULOS.map(r => '<option value="' + r.k + '">' + esc(r.t) + '</option>').join('') + '</select>') +
+      campo('Hora certa', '<input id="cHora" type="time" value="' + agora + '" ' + inp + '>') + '</div>' +
+      campo('Justificativa', '<textarea id="cJust" rows="3" placeholder="Ex.: esqueci de bater a saída do almoço" style="width:100%;font-size:16px;margin-top:4px"></textarea>') +
       '</div>' +
       '<button class="k-tecla k-ok" id="cEnviar" style="width:100%;min-height:64px;font-size:20px;margin-top:14px">Enviar pedido</button>' +
       '<button class="k-sair" id="cVoltar">Voltar</button><div id="kAviso" class="k-aviso"></div></div>');
     iniciarRelogio();
+    const ajustar = () => {
+      const t = document.getElementById('cTipo').value;
+      document.getElementById('cCorrBloco').hidden = t !== 'corr';
+      document.getElementById('cFimBloco').hidden = t === 'corr' || t === 'atraso';
+      document.getElementById('cDia').min = t === 'corr' ? menos(7) : menos(30);
+    };
+    document.getElementById('cTipo').onchange = ajustar;
+    ajustar();
     document.getElementById('cVoltar').onclick = () => telaFuncionario(dados, pin);
     document.getElementById('cEnviar').onclick = async () => {
       if (ocupado) return;
       const aviso = t => { document.getElementById('kAviso').textContent = t || ''; };
+      const tipo = document.getElementById('cTipo').value;
       ocupado = true;
       try {
-        const r = await rpc('ponto_solicitar_correcao', { p_pin: pin, p_dia: document.getElementById('cDia').value, p_rotulo: document.getElementById('cRot').value,
-          p_hora: document.getElementById('cHora').value, p_justificativa: document.getElementById('cJust').value }, true);
+        const r = tipo === 'corr'
+          ? await rpc('ponto_solicitar_correcao', { p_pin: pin, p_dia: document.getElementById('cDia').value, p_rotulo: document.getElementById('cRot').value,
+              p_hora: document.getElementById('cHora').value, p_justificativa: document.getElementById('cJust').value }, true)
+          : await rpc('ponto_solicitar_justificativa', { p_pin: pin, p_tipo: tipo, p_dia: document.getElementById('cDia').value,
+              p_dia_fim: document.getElementById('cDiaFim').value || '', p_justificativa: document.getElementById('cJust').value }, true);
         if (r && r.ok) {
           montarPublico('<div class="k-wrap">' + cabecalho() + '<div class="k-sucesso"><div class="k-check">✓</div><h2 style="margin:6px 0">Pedido enviado</h2>' +
             '<p class="k-rod">O administrador vai analisar. Você não precisa fazer mais nada agora.</p></div></div>');
@@ -406,17 +427,17 @@
     const t = ev.target;
     if (t && t.matches && t.matches('details[data-det]')) { t.open ? abertos.add(t.dataset.det) : abertos.delete(t.dataset.det); }
   }, true);
-  const PRINT_CSS = '@media print{body.imprimir-ponto *{visibility:hidden}body.imprimir-ponto #pontoEspelho,body.imprimir-ponto #pontoEspelho *{visibility:visible}body.imprimir-ponto #pontoEspelho{position:absolute;left:0;top:0;width:100%;padding:12px}}';
+  const PRINT_CSS = '@page{size:A4 landscape;margin:10mm}@media print{body.imprimir-ponto *{visibility:hidden}body.imprimir-ponto #pontoEspelho,body.imprimir-ponto #pontoEspelho *{visibility:visible}body.imprimir-ponto #pontoEspelho{position:absolute;left:0;top:0;width:100%;padding:12px}}';
   function garantirPrintCss() {
     if (document.getElementById('pontoPrintCss')) return;
     const st = document.createElement('style'); st.id = 'pontoPrintCss'; st.textContent = PRINT_CSS; document.head.appendChild(st);
   }
   async function carregarAba(aba) {
     try {
-      if (aba === 'corr') estado.corr = (await rpc('ponto_listar_correcoes', {})) || [];
+      if (aba === 'corr') { estado.corr = (await rpc('ponto_listar_correcoes', {})) || []; estado.just = (await rpc('ponto_listar_justificativas', {})) || []; }
       if (aba === 'aud') estado.aud = (await rpc('ponto_auditoria_listar', { p_limite: 200 })) || [];
     } catch (e) {
-      if (aba === 'corr') estado.corr = []; if (aba === 'aud') estado.aud = [];
+      if (aba === 'corr') { estado.corr = []; estado.just = []; } if (aba === 'aud') estado.aud = [];
       estado.erroAba = msgErro(e);
     }
     if (root.render) root.render();
@@ -486,6 +507,23 @@
       '<b>' + esc(c.nome || c.funcionario) + '</b> · ' + esc(data(c.dia)) + ' · ' + esc(rotuloDe(c.rotulo)) + ' às ' + esc(c.hora) + ' · ' +
       '<span style="font-weight:700;color:' + (c.status === 'aprovada' ? PRI : '#b91c1c') + '">' + (c.status === 'aprovada' ? 'Aprovada' : 'Recusada') + '</span> por ' + esc(c.decidido_por || '—') +
       (c.motivo ? ' · ' + esc(c.motivo) : '') + '</div>').join('') : '<p class="muted">Nada decidido ainda.</p>';
+    /* justificativas de atraso e falta, e atestados enviados pelo funcionário (não alteram as batidas) */
+    const just = estado.just || [];
+    const pendJ = just.filter(j => j.status === 'pendente');
+    const TIPO_J = { atraso: 'Atraso', falta: 'Falta', atestado: 'Atestado' };
+    const periodo = j => data(j.dia) + (j.dia_fim && j.dia_fim !== j.dia ? ' a ' + data(j.dia_fim) : '');
+    h += '<h3 style="margin:14px 0 4px">Justificativas e atestados (' + pendJ.length + ' pendentes)</h3>';
+    h += '<p class="small muted" style="margin:0 0 8px">Aprovar ou recusar não altera as batidas. O registro fica no histórico e na auditoria.</p>';
+    h += pendJ.length ? pendJ.map(j => '<div class="card mb" style="padding:12px;border:1px solid ' + BORDA + '">' +
+      '<div><b>' + esc(j.nome || j.f) + '</b> · ' + esc(TIPO_J[j.tipo] || j.tipo) + ' · ' + esc(periodo(j)) + '</div>' +
+      '<div class="small" style="margin:6px 0">Justificativa: ' + esc(j.justificativa) + '</div>' +
+      '<div class="small muted">Pedido em ' + esc(j.solicitado_em) + '</div>' +
+      '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn pri sm" data-act="pontoDecidirJust" data-id="' + esc(j.id) + '" data-aprovar="1">Aprovar</button>' +
+      '<button class="btn sm" data-act="pontoDecidirJust" data-id="' + esc(j.id) + '" data-aprovar="0">Recusar</button></div></div>').join('')
+      : '<p class="muted">Nenhuma justificativa pendente.</p>';
+    const histJ = just.filter(j => j.status !== 'pendente').slice(0, 50);
+    h += histJ.length ? histJ.map(j => '<div class="small" style="padding:6px 0;border-bottom:1px solid ' + BORDA + '"><b>' + esc(j.nome || j.f) + '</b> · ' + esc(TIPO_J[j.tipo] || j.tipo) + ' · ' + esc(periodo(j)) +
+      ' · <span style="font-weight:700;color:' + (j.status === 'aprovada' ? PRI : '#b91c1c') + '">' + (j.status === 'aprovada' ? 'Aprovada' : 'Recusada') + '</span> por ' + esc(j.decidido_por || '—') + (j.motivo ? ' · ' + esc(j.motivo) : '') + '</div>').join('') : '';
     return h;
   }
   function vAuditoria() {
@@ -627,7 +665,7 @@
         : '<button class="btn sm pri" data-act="pontoFechar"' + (passado ? '' : ' disabled') + '>Fechar mês</button>') + '</div>';
   }
   function vMarcacoes(lista) {
-    let h = '<div class="row mb" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="pontoCsv">Exportar para Excel (CSV)</button>' +
+    let h = '<div class="row mb" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="pontoXlsx">Exportar planilha (Excel)</button><button class="btn sm" data-act="pontoCsv">Exportar para Excel (CSV)</button>' +
       '<button class="btn sm" data-act="pontoImprimir">Imprimir / salvar PDF</button></div>';
     if (!lista.length) return h + '<p class="muted">Nenhum funcionário ativo.</p>';
     h += barraFechamento();
@@ -680,6 +718,45 @@
         estado.mes = null; carregar(); carregarAba('corr');
       } catch (e) { w.querySelector('#decErro').textContent = msgErro(e); }
     };
+  }
+  async function decidirJustificativa(id, aprovar) {
+    const w = abrirModal('<div class="mh">' + (aprovar ? 'Aprovar justificativa' : 'Recusar justificativa') + '</div><div class="mbd">' +
+      '<p class="small muted">Esta decisão não altera as batidas. Ela fica registrada na auditoria.</p>' +
+      '<label class="small" style="display:block">Motivo (opcional)<textarea id="motivoJ" rows="3" style="width:100%;margin-top:3px"></textarea></label>' +
+      '<div id="jErroDec" class="small" style="color:#b91c1c;min-height:16px"></div></div>' +
+      '<div class="mf"><button class="btn" data-av="cancelar">Cancelar</button><button class="btn pri" data-av="ok">' + (aprovar ? 'Aprovar' : 'Recusar') + '</button></div>');
+    w.querySelector('[data-av="cancelar"]').onclick = () => fecharModal(w);
+    w.querySelector('[data-av="ok"]').onclick = async () => {
+      try {
+        const r = await rpc('ponto_decidir_justificativa', { p_id: Number(id), p_aprovar: !!aprovar, p_motivo: w.querySelector('#motivoJ').value || '' });
+        if (r && r.ok === false) { w.querySelector('#jErroDec').textContent = r.erro === 'JA_DECIDIDO' ? 'Este pedido já foi decidido.' : (MSG[r.erro] || 'Não foi possível decidir este pedido.'); return; }
+        fecharModal(w); toast(aprovar ? 'Justificativa aprovada.' : 'Justificativa recusada.');
+        carregarAba('corr');
+      } catch (e) { w.querySelector('#jErroDec').textContent = msgErro(e); }
+    };
+  }
+  /* Planilha do espelho para Excel. Gera planilha XML do Excel (arquivo .xls): abre direto no Excel. */
+  function exportarPlanilha() {
+    const mes = mesPonto();
+    const lista = funcionariosAtivos().filter(f => !estado.fSetor || String(f.setorId) === estado.fSetor).filter(f => !estado.fFunc || f.id === estado.fFunc);
+    const cab = ['Funcionário', 'Matrícula', 'Cargo', 'Setor', 'Data', 'Dia', 'Situação', 'Jornada', 'E1', 'S1', 'E2', 'S2', 'E3', 'S3', 'Atrasos (min)', 'Trabalhado (min)', 'Extras (min)', 'Faltantes (min)'];
+    const celula = v => (typeof v === 'number' ? '<Cell><Data ss:Type="Number">' + v + '</Data></Cell>' : '<Cell><Data ss:Type="String">' + esc(v == null ? '' : v) + '</Data></Cell>');
+    const linhas = ['<Row>' + cab.map(celula).join('') + '</Row>'];
+    lista.forEach(f => {
+      const mat = (((typeof S !== 'undefined' && S.rh) || {})[f.id] || {}).profissionais || {};
+      const setor = typeof nomeSetor === 'function' ? nomeSetor(f.setorId) : '';
+      linhasEspelho(mes, estado.marc.filter(m => m.f === f.id), (estado.snap || {})[f.id], hojeISO(), (estado.jornadas || {})[f.id] || null).forEach(d => {
+        const slots = [0, 1, 2, 3, 4, 5].map(i => d.ms[i] ? d.ms[i].hora : '');
+        linhas.push('<Row>' + [f.nome, mat.matricula || '', f.funcao || '', setor, d.dt.slice(8) + '/' + d.dt.slice(5, 7) + '/' + d.dt.slice(0, 4), d.ds, d.sit, d.jorTxt]
+          .concat(slots, [d.atraso, d.min, d.extra, d.falta]).map(celula).join('') + '</Row>');
+      });
+    });
+    const xml = '<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?>' +
+      '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">' +
+      '<Worksheet ss:Name="Espelho"><Table>' + linhas.join('') + '</Table></Worksheet></Workbook>';
+    const blob = new Blob([xml], { type: 'application/vnd.ms-excel' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'ponto-espelho-' + mes + '.xls';
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
   function exportarCsv() {
     const nomes = {}; funcionariosAtivos().forEach(f => nomes[f.id] = f.nome);
@@ -829,6 +906,8 @@
     }
     if (a === 'pontoAba') { UI.pontoAba = el.dataset.aba; if (el.dataset.aba === 'corr') carregarAba('corr'); if (el.dataset.aba === 'aud') carregarAba('aud'); if (root.render) root.render(); return; }
     if (a === 'pontoDecidir') return decidirCorrecao(el.dataset.id, el.dataset.aprovar === '1');
+    if (a === 'pontoDecidirJust') return decidirJustificativa(el.dataset.id, el.dataset.aprovar === '1');
+    if (a === 'pontoXlsx') return exportarPlanilha();
     if (a === 'pontoCsv') return exportarCsv();
     if (a === 'pontoImprimir') return imprimirEspelho();
     if (a === 'pontoMes') return;

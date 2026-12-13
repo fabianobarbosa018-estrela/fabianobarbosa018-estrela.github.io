@@ -78,6 +78,16 @@ def rodar(modo):
         check('Registro nº' in F.inner_text('body'), modo + ': comprovante mostra o número do registro (NSR)')
         check(ponte.sql("select nsr is not null from esc_ponto_marcacoes where funcionario_id=%s order by id limit 1", (fid,))[0][0] is True, modo + ': batida gravada com NSR')
 
+        # Pedido de justificativa de atraso pela confirmação (tipo novo, sem alterar batidas)
+        F.locator('#kCorrigirOk').click(); F.wait_for_selector('#cTipo')
+        F.select_option('#cTipo', 'atraso'); F.wait_for_timeout(200)
+        check(F.locator('#cCorrBloco').is_hidden(), modo + ': pedido de atraso esconde a escolha de batida')
+        F.fill('#cJust', 'Atraso por causa do trânsito na estrada')
+        F.locator('#cEnviar').click(); F.wait_for_selector('text=Pedido enviado', timeout=10000)
+        check(ponte.sql("select count(*) from esc_ponto_justificativas where funcionario_id=%s and tipo='atraso' and status='pendente'", (fid,))[0][0] == 1, modo + ': justificativa de atraso gravada como pendente')
+        check(ponte.sql("select count(*) from esc_ponto_marcacoes where funcionario_id=%s", (fid,))[0][0] == 1, modo + ': justificativa não altera as batidas')
+        F.wait_for_selector('.k-teclado', timeout=8000)
+
         # Volta sozinha em 5 s para a tela inicial
         F.wait_for_selector('.k-teclado', timeout=8000)
         check('Digite seu PIN' in F.inner_text('body'), modo + ': volta automaticamente à tela inicial')
@@ -141,6 +151,14 @@ def rodar(modo):
         check(ponte.sql("select status from esc_ponto_correcoes where funcionario_id=%s", (fid,))[0][0] == 'aprovada', modo + ': pedido aprovado')
         check(ponte.sql("select count(*) from esc_ponto_marcacoes where funcionario_id=%s and origem='correcao'", (fid,))[0][0] == 1, modo + ': aprovação cria nova marcação de correção')
         check(ponte.sql("select count(*) from esc_ponto_marcacoes where funcionario_id=%s and origem='batida'", (fid,))[0][0] == 2, modo + ': batidas originais continuam as mesmas')
+        A.locator('[data-act="pontoDecidirJust"][data-aprovar="1"]').first.click(); A.wait_for_selector('#motivoJ')
+        A.locator('#modals .mbg').last.locator('[data-av="ok"]').click(); A.wait_for_timeout(900)
+        check(ponte.sql("select status from esc_ponto_justificativas where funcionario_id=%s", (fid,))[0][0] == 'aprovada', modo + ': justificativa de atraso aprovada pelo administrador')
+        check(ponte.sql("select count(*) from esc_ponto_marcacoes where funcionario_id=%s", (fid,))[0][0] == 3, modo + ': aprovar justificativa não cria nem altera batidas')
+        A.locator('[data-act="pontoAba"][data-aba="marc"]').click(); A.wait_for_timeout(700)
+        with A.expect_download() as dl:
+            A.locator('[data-act="pontoXlsx"]').click()
+        check(dl.value.suggested_filename.endswith('.xls'), modo + ': planilha do espelho baixa como .xls')
         A.locator('[data-act="pontoAba"][data-aba="aud"]').click(); A.wait_for_timeout(900)
         corpo_aud = A.inner_text('body')
         check('correcao aprovada' in corpo_aud and 'correcao solicitada' in corpo_aud, modo + ': auditoria registra pedido e aprovação')
