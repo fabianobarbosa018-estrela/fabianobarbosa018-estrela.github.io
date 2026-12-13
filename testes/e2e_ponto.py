@@ -11,6 +11,11 @@ BASE = "http://127.0.0.1:8765/index.html"
 falhas, erros = [], []
 PIN = "1234"
 
+def mes_atual_teste():
+    import datetime
+    d = datetime.date.today()
+    return "%04d-%02d" % (d.year, d.month)
+
 
 def check(cond, msg):
     print(('ok: ' if cond else 'FALHA: ') + msg, flush=True)
@@ -140,9 +145,43 @@ def rodar(modo):
         corpo_aud = A.inner_text('body')
         check('correcao aprovada' in corpo_aud and 'correcao solicitada' in corpo_aud, modo + ': auditoria registra pedido e aprovação')
         A.locator('[data-act="pontoAba"][data-aba="pres"]').click(); A.wait_for_timeout(900)
-        check('Presentes' in A.inner_text('body') and 'Ausentes' in A.inner_text('body'), modo + ': presença em tempo real aparece')
+        check('Presentes' in A.inner_text('body') and 'Sem entrada' in A.inner_text('body'), modo + ': presença em tempo real aparece')
+        A.locator('[data-act="pontoFiltroPres"][data-k="presente"]').click(); A.wait_for_timeout(500)
+        check('Mostrando: Presentes' in A.inner_text('body'), modo + ': indicador Presentes filtra a lista')
+        A.locator('[data-act="pontoFiltroPres"][data-k="presente"]').click(); A.wait_for_timeout(500)
+        check('Mostrando:' not in A.inner_text('body'), modo + ': tocar de novo no indicador volta a mostrar todos')
         A.locator('[data-act="pontoAba"][data-aba="marc"]').click(); A.wait_for_timeout(600)
         check(sem_rolagem(A), modo + ': aba Ponto sem rolagem horizontal')
+
+        # Filtro por funcionário e navegação ‹ › entre funcionários
+        A.select_option('select[data-act="pontoFiltroFunc"]', fid); A.wait_for_timeout(600)
+        check(A.locator('#pontoEspelho .card').count() == 1 and A.locator('button[data-act="pontoNav"]').count() == 2, modo + ': filtro de funcionário mostra só um espelho, com ‹ e ›')
+        A.select_option('select[data-act="pontoFiltroFunc"]', ''); A.wait_for_timeout(600)
+        check('Banco de horas' in A.inner_text('body'), modo + ': resumo mostra o banco de horas do mês')
+
+        # Fechamento mensal: mês em andamento não fecha; mês passado fecha; reabrir exige justificativa
+        check(A.locator('[data-act="pontoFechar"]').is_disabled(), modo + ': mês em andamento não pode ser fechado')
+        A.fill('input[data-act="pontoMes"]', '2026-11'); A.locator('input[data-act="pontoMes"]').dispatch_event('change'); A.wait_for_timeout(1200)
+        check(not A.locator('[data-act="pontoFechar"]').is_disabled(), modo + ': mês passado pode ser fechado')
+        A.locator('[data-act="pontoFechar"]').click(); A.wait_for_selector('#modals .mbg')
+        A.locator('#modals .mbg').last.locator('[data-av="ok"]').click(); A.wait_for_timeout(1000)
+        check(ponte.sql("select fechado from esc_ponto_fechamentos where mes='2026-11'")[0][0] is True, modo + ': mês fechado gravado')
+        check(ponte.sql("select count(*) from esc_ponto_auditoria where acao='mes_fechado'")[0][0] >= 1, modo + ': fechamento fica na auditoria')
+        ponte.sql("insert into esc_ponto_correcoes (funcionario_id, dia, rotulo, hora, justificativa) values (%s, '2026-11-10', 'entrada', '08:00', 'Esqueci de bater a entrada de novembro')", (fid,))
+        A.locator('[data-act="pontoAba"][data-aba="corr"]').click(); A.wait_for_timeout(900)
+        A.locator('[data-act="pontoDecidir"][data-aprovar="1"]').first.click(); A.wait_for_selector('#motivoDec')
+        A.locator('#modals .mbg').last.locator('[data-av="ok"]').click(); A.wait_for_timeout(700)
+        check('Este mês está fechado' in A.inner_text('#modals'), modo + ': aprovar correção em mês fechado é recusado com aviso')
+        A.locator('#modals .mbg').last.locator('[data-av="cancelar"]').click(); A.wait_for_timeout(300)
+        check(ponte.sql("select count(*) from esc_ponto_marcacoes where origem='correcao' and dia='2026-11-10'")[0][0] == 0, modo + ': nenhuma marcação criada em mês fechado')
+        A.locator('[data-act="pontoAba"][data-aba="marc"]').click(); A.wait_for_timeout(600)
+        A.locator('[data-act="pontoReabrir"]').click(); A.wait_for_selector('#rJust')
+        A.fill('#rJust', 'curto'); A.locator('#modals .mbg').last.locator('[data-av="ok"]').click(); A.wait_for_timeout(700)
+        check('10 letras' in A.inner_text('#modals'), modo + ': reabrir sem justificativa válida é recusado')
+        A.fill('#rJust', 'Conferência de folha após ajuste de jornada'); A.locator('#modals .mbg').last.locator('[data-av="ok"]').click(); A.wait_for_timeout(1000)
+        check(ponte.sql("select fechado from esc_ponto_fechamentos where mes='2026-11'")[0][0] is False, modo + ': mês reaberto')
+        check(ponte.sql("select count(*) from esc_ponto_auditoria where acao='mes_reaberto'")[0][0] >= 1, modo + ': reabertura com justificativa fica na auditoria')
+        A.fill('input[data-act="pontoMes"]', mes_atual_teste()); A.locator('input[data-act="pontoMes"]').dispatch_event('change'); A.wait_for_timeout(800)
         print('ERROS_PAGINA', erros, flush=True)
         check(not erros, modo + ': sem erro de página')
         b.close()

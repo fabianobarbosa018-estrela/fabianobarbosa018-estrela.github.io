@@ -28,10 +28,17 @@
     DIA_INVALIDO: 'Escolha um dia válido.',
     JA_PENDENTE: 'Já existe um pedido igual aguardando o administrador.',
     FUNCIONARIO_INVALIDO: 'Funcionário não encontrado.',
+    MES_FECHADO: 'Este mês está fechado. Reabra o mês para aprovar a correção.',
+    MES_JA_FECHADO: 'Este mês já está fechado.',
+    MES_NAO_FECHADO: 'Este mês não está fechado.',
+    MES_EM_ANDAMENTO: 'Só dá para fechar um mês depois que ele terminar.',
+    MES_INVALIDO: 'Escolha um mês válido.',
+    JUSTIFICATIVA_CURTA_ADM: 'Escreva a justificativa com pelo menos 10 letras.',
   };
   const msgErro = e => MSG[e && (e.code || e.message)] || ('Algo deu errado: ' + ((e && (e.message || e.code)) || 'tente de novo') + '.');
   const hashBater = () => (location.hash || '').replace('#', '') === 'bater';
-  const estado = { mes: null, marc: [], pins: [], carregando: false, erro: null, corr: null, aud: null, snap: null, jornadas: {}, erroAba: null, timerPres: null };
+  const estado = { mes: null, marc: [], pins: [], carregando: false, erro: null, corr: null, aud: null, snap: null, jornadas: {}, erroAba: null, timerPres: null,
+    fech: null, filtroPres: 'todos', fFunc: '', fSetor: '' };
 
   function rpc(fn, args, semToken) {
     if (typeof Nuvem !== 'undefined' && Nuvem.rpc) return Nuvem.rpc(fn, args, semToken);
@@ -285,6 +292,8 @@
     finally { estado.carregando = false; }
     try { const js = await rpc('ponto_listar_jornadas'); estado.jornadas = {}; (js || []).forEach(j => { estado.jornadas[j.f] = j; }); }
     catch (e) { estado.jornadas = {}; }
+    try { estado.fech = (await rpc('ponto_listar_fechamentos')) || []; }
+    catch (e) { estado.fech = []; }
     /* publica a situação dos dias para o espelho do funcionário (não bloqueia a tela) */
     try {
       estado.snap = snapshotMes(mes);
@@ -419,24 +428,44 @@
     if (u.r === 'expediente_saida' || (!u.r && u.tipo === 'saida')) return { k: 'encerrado', t: 'Expediente encerrado', c: '#6b7280', bg: '#f1f5f7' };
     return { k: 'presente', t: 'Presente', c: PRI, bg: '#e3f3ec' };
   };
+  /* Situação de hoje: sem batidas, a escala diz se é folga, férias, afastamento ou ausência */
+  function snapTipo(fid, dt) {
+    const s = (estado.snap || {})[fid];
+    return s && s.t ? s.t[dt] || null : null;
+  }
+  function situacaoHoje(f, marcas, hoje) {
+    if (marcas.length) return statusAgora(f, marcas);
+    const tp = snapTipo(f.id, hoje);
+    if (tp === 'folga') return { k: 'folga', t: 'Folga', c: '#6b7280', bg: '#f1f5f7' };
+    if (tp === 'ferias') return { k: 'ferias', t: 'Férias', c: '#1d4ed8', bg: '#e0ecff' };
+    if (tp === 'afast' || tp === 'atestado' || tp === 'suspensao') return { k: 'afastado', t: tp === 'atestado' ? 'Atestado' : 'Afastado', c: OURO, bg: '#fdf3dc' };
+    return { k: 'ausente', t: 'Sem entrada', c: '#b91c1c', bg: '#fdecec' };
+  }
+  /* Painel em tempo real: cada indicador é um botão que filtra a lista abaixo */
   function vPresenca(lista) {
     const hoje = hojeISO();
     const linhas = lista.map(f => {
       const marcas = estado.marc.filter(m => m.f === f.id && m.dia === hoje);
-      const st = statusAgora(f, marcas);
+      const st = situacaoHoje(f, marcas, hoje);
       const ult = marcas.length ? marcas[marcas.length - 1] : null;
       return { f, st, ult, n: marcas.length };
     });
     const cont = k => linhas.filter(x => x.st.k === k).length;
-    const chip = (t, c, bg) => '<span style="border-radius:999px;padding:4px 12px;font-size:13px;font-weight:700;background:' + bg + ';color:' + c + '">' + t + '</span>';
-    let h = '<div class="small muted mb">Atualiza sozinha a cada 30 segundos · ' + esc(hoje.slice(8, 10) + '/' + hoje.slice(5, 7)) + '</div>';
-    h += '<div style="display:flex;gap:8px;flex-wrap:wrap" class="mb">' +
-      chip('Presentes ' + cont('presente'), PRI, '#e3f3ec') + chip('Em intervalo ' + cont('intervalo'), OURO, '#fdf3dc') +
-      chip('Encerrados ' + cont('encerrado'), '#374151', '#f1f5f7') + chip('Ausentes ' + cont('ausente'), '#b91c1c', '#fdecec') + '</div>';
-    h += linhas.map(x => '<div class="card mb" style="padding:10px 12px;border:1px solid ' + BORDA + ';display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
+    const filtro = estado.filtroPres || 'todos';
+    const indicadores = [['todos', 'Ativos', lista.length, '#0f172a', '#f1f5f7'], ['presente', 'Presentes', cont('presente'), PRI, '#e3f3ec'],
+      ['ausente', 'Sem entrada', cont('ausente'), '#b91c1c', '#fdecec'], ['intervalo', 'Em intervalo', cont('intervalo'), OURO, '#fdf3dc'],
+      ['encerrado', 'Encerrados', cont('encerrado'), '#374151', '#f1f5f7'], ['folga', 'Folga', cont('folga'), '#6b7280', '#f1f5f7'],
+      ['ferias', 'Férias', cont('ferias'), '#1d4ed8', '#e0ecff'], ['afastado', 'Afastados', cont('afastado'), OURO, '#fdf3dc']];
+    const chip = ([k, t, n, c, bg]) => '<button class="btn sm" data-act="pontoFiltroPres" data-k="' + k + '" aria-pressed="' + (filtro === k) + '" style="border-radius:999px;font-weight:700;background:' + bg + ';color:' + c + ';border:' + (filtro === k ? '2px solid ' + c : '1px solid transparent') + '">' + esc(t) + ' ' + n + '</button>';
+    const mostra = filtro === 'todos' ? linhas : linhas.filter(x => x.st.k === filtro);
+    let h = '<div class="small muted mb">Atualiza sozinha a cada 30 segundos · ' + esc(hoje.slice(8, 10) + '/' + hoje.slice(5, 7)) + ' · toque em um indicador para filtrar</div>';
+    h += '<div style="display:flex;gap:8px;flex-wrap:wrap" class="mb">' + indicadores.map(chip).join('') + '</div>';
+    h += '<div class="small muted mb">' + (filtro === 'todos' ? 'Todos os funcionários ativos' : 'Mostrando: ' + esc(indicadores.find(x => x[0] === filtro)[1])) + ' (' + mostra.length + ')</div>';
+    h += mostra.length ? mostra.map(x => '<div class="card mb" style="padding:10px 12px;border:1px solid ' + BORDA + ';display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
       '<div style="flex:1;min-width:140px"><b>' + esc(x.f.nome) + '</b></div>' +
       '<span style="border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;background:' + x.st.bg + ';color:' + x.st.c + '">' + x.st.t + '</span>' +
-      '<span class="small muted">' + (x.ult ? 'última: ' + esc((x.ult.r ? rotuloDe(x.ult.r) : (x.ult.tipo === 'entrada' ? 'Entrada' : 'Saída')) + ' às ' + x.ult.hora) : 'sem batidas hoje') + '</span></div>').join('');
+      '<span class="small muted">' + (x.ult ? 'última: ' + esc((x.ult.r ? rotuloDe(x.ult.r) : (x.ult.tipo === 'entrada' ? 'Entrada' : 'Saída')) + ' às ' + x.ult.hora) : 'sem batidas hoje') + '</span></div>').join('')
+      : '<p class="muted">Ninguém nesta situação agora.</p>';
     return h;
   }
   function vCorrecoes() {
@@ -583,18 +612,49 @@
       chip(t.dias + (t.dias === 1 ? ' dia trabalhado' : ' dias trabalhados')) + chip('Trabalhado ' + fmtHM(t.trab)) +
       chip('Atrasos ' + fmtHM(t.atraso)) + chip('Extras +' + fmtHM(t.extra), PRI) + chip('Faltantes -' + fmtHM(t.falta), '#b91c1c') + '</div>' + tabelaEspelho(dias);
   }
+  /* Fechamento do mês: fechar só meses encerrados; reabrir exige justificativa. Não altera marcações. */
+  function barraFechamento() {
+    const mes = mesPonto(), passado = mes < mesAtual();
+    const fe = (estado.fech || []).find(x => x.mes === mes);
+    const fechado = !!(fe && fe.fechado);
+    let txt;
+    if (fechado) txt = 'Mês fechado em ' + fe.fechado_em + ' por ' + (fe.fechado_por || '—') + '. Correções deste mês não podem ser aprovadas.';
+    else if (fe && fe.reaberto_em) txt = 'Mês aberto. Reaberto em ' + fe.reaberto_em + ' por ' + (fe.reaberto_por || '—') + ': ' + (fe.justificativa || '');
+    else txt = passado ? 'Mês aberto.' : 'Mês em andamento: só dá para fechar depois que ele terminar.';
+    return '<div class="card mb" style="padding:10px 12px;border:1px solid ' + BORDA + ';display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
+      '<div style="flex:1;min-width:180px"><b>' + (fechado ? 'Fechado' : 'Aberto') + '</b> <span class="small muted">· ' + esc(mes.slice(5, 7) + '/' + mes.slice(0, 4)) + '</span><div class="small muted">' + esc(txt) + '</div></div>' +
+      (fechado ? '<button class="btn sm" data-act="pontoReabrir">Reabrir mês</button>'
+        : '<button class="btn sm pri" data-act="pontoFechar"' + (passado ? '' : ' disabled') + '>Fechar mês</button>') + '</div>';
+  }
   function vMarcacoes(lista) {
     let h = '<div class="row mb" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="pontoCsv">Exportar para Excel (CSV)</button>' +
       '<button class="btn sm" data-act="pontoImprimir">Imprimir / salvar PDF</button></div>';
     if (!lista.length) return h + '<p class="muted">Nenhum funcionário ativo.</p>';
+    h += barraFechamento();
+    /* filtros: setor e funcionário. Com um funcionário escolhido, ‹ › passam para o anterior e o próximo da lista. */
+    const setores = [];
+    lista.forEach(f => { const id = String(f.setorId == null ? '' : f.setorId); if (id && setores.indexOf(id) < 0) setores.push(id); });
+    const setorNome = id => (typeof nomeSetor === 'function' ? nomeSetor(id) : '') || 'Setor ' + id;
+    const doSetor = estado.fSetor ? lista.filter(f => String(f.setorId) === estado.fSetor) : lista;
+    if (estado.fFunc && doSetor.findIndex(f => f.id === estado.fFunc) < 0) estado.fFunc = '';
+    const visiveis = estado.fFunc ? doSetor.filter(f => f.id === estado.fFunc) : doSetor;
+    const pos = estado.fFunc ? doSetor.findIndex(f => f.id === estado.fFunc) : -1;
+    const sel = 'style="padding:6px;min-width:170px"';
+    h += '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">' +
+      '<label class="small">Setor <select data-act="pontoFiltroSetor" ' + sel + '><option value="">Todos os setores</option>' +
+      setores.map(id => '<option value="' + esc(id) + '"' + (estado.fSetor === id ? ' selected' : '') + '>' + esc(setorNome(id)) + '</option>').join('') + '</select></label>' +
+      '<label class="small">Funcionário <select data-act="pontoFiltroFunc" ' + sel + '><option value="">Todos</option>' +
+      doSetor.map(f => '<option value="' + esc(f.id) + '"' + (estado.fFunc === f.id ? ' selected' : '') + '>' + esc(f.nome) + '</option>').join('') + '</select></label>' +
+      (estado.fFunc ? '<button class="btn sm" data-act="pontoNav" data-dir="-1"' + (pos <= 0 ? ' disabled' : '') + '>‹ Anterior</button>' +
+        '<button class="btn sm" data-act="pontoNav" data-dir="1"' + (pos >= doSetor.length - 1 ? ' disabled' : '') + '>Próximo ›</button>' : '') + '</div>';
     if (estado.carregando && !estado.mes) h += '<p class="muted">Carregando marcações…</p>';
-    const geral = lista.reduce((a, f) => {
+    const geral = visiveis.reduce((a, f) => {
       const t = totaisEspelho(linhasEspelho(mesPonto(), estado.marc.filter(m => m.f === f.id), (estado.snap || {})[f.id], hojeISO(), (estado.jornadas || {})[f.id] || null));
       a.trab += t.trab; a.extra += t.extra; a.falta += t.falta; a.atraso += t.atraso; a.incompletos += t.incompletos; return a;
     }, { trab: 0, extra: 0, falta: 0, atraso: 0, incompletos: 0 });
-    h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">' + [['Funcionários', lista.length], ['Horas trabalhadas', fmtHM(geral.trab)], ['Horas extras', '+' + fmtHM(geral.extra)], ['Atrasos', fmtHM(geral.atraso)], ['Faltantes', '-' + fmtHM(geral.falta)], ['Dias com batida faltando', geral.incompletos]]
+    h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">' + [['Funcionários', visiveis.length], ['Horas trabalhadas', fmtHM(geral.trab)], ['Horas extras', '+' + fmtHM(geral.extra)], ['Atrasos', fmtHM(geral.atraso)], ['Faltantes', '-' + fmtHM(geral.falta)], ['Banco de horas (saldo)', (geral.extra - geral.falta >= 0 ? '+' : '-') + fmtHM(Math.abs(geral.extra - geral.falta))], ['Dias com batida faltando', geral.incompletos]]
       .map(([k, v]) => '<span style="background:#f3f4f6;border-radius:8px;padding:6px 10px;font-size:13px"><span class="muted">' + k + ': </span><b>' + v + '</b></span>').join('') + '</div>';
-    h += '<div id="pontoEspelho">' + lista.map(f => {
+    h += '<div id="pontoEspelho">' + (visiveis.length ? '' : '<p class="muted">Nenhum funcionário neste filtro.</p>') + visiveis.map(f => {
       const tem = estado.pins.indexOf(f.id) >= 0;
       const dias = linhasEspelho(mesPonto(), estado.marc.filter(m => m.f === f.id), (estado.snap || {})[f.id], hojeISO(), (estado.jornadas || {})[f.id] || null);
       return '<div class="card mb" style="padding:12px;border:1px solid ' + BORDA + '">' +
@@ -615,7 +675,7 @@
     w.querySelector('[data-av="ok"]').onclick = async () => {
       try {
         const r = await rpc('ponto_decidir_correcao', { p_id: Number(id), p_aprovar: !!aprovar, p_motivo: w.querySelector('#motivoDec').value || '' });
-        if (r && r.ok === false) { w.querySelector('#decErro').textContent = r.erro === 'JA_DECIDIDO' ? 'Este pedido já foi decidido.' : 'Não foi possível decidir este pedido.'; return; }
+        if (r && r.ok === false) { w.querySelector('#decErro').textContent = r.erro === 'JA_DECIDIDO' ? 'Este pedido já foi decidido.' : (MSG[r.erro] || 'Não foi possível decidir este pedido.'); return; }
         fecharModal(w); toast(aprovar ? 'Correção aprovada.' : 'Correção recusada.');
         estado.mes = null; carregar(); carregarAba('corr');
       } catch (e) { w.querySelector('#decErro').textContent = msgErro(e); }
@@ -713,9 +773,53 @@
     };
     setTimeout(() => { const i = w.querySelector('#pinNovo'); if (i) i.focus(); }, 50);
   }
+  function fecharMes() {
+    const mes = mesPonto();
+    const w = abrirModal('<div class="mh">Fechar ' + esc(mes.slice(5, 7) + '/' + mes.slice(0, 4)) + '</div><div class="mbd">' +
+      '<p class="small muted">Depois de fechado, não será possível aprovar correções deste mês. As marcações não são alteradas. Para reabrir, será preciso justificar.</p>' +
+      '<div id="fErro" class="small" style="color:#b91c1c;min-height:16px"></div></div>' +
+      '<div class="mf"><button class="btn" data-av="cancelar">Cancelar</button><button class="btn pri" data-av="ok">Fechar mês</button></div>');
+    w.querySelector('[data-av="cancelar"]').onclick = () => fecharModal(w);
+    w.querySelector('[data-av="ok"]').onclick = async () => {
+      try {
+        await rpc('ponto_fechar_mes', { p_mes: mes });
+        fecharModal(w); toast('Mês fechado.');
+        estado.mes = null; await carregar();
+      } catch (e) { w.querySelector('#fErro').textContent = msgErro(e); }
+    };
+  }
+  function reabrirMes() {
+    const mes = mesPonto();
+    const w = abrirModal('<div class="mh">Reabrir ' + esc(mes.slice(5, 7) + '/' + mes.slice(0, 4)) + '</div><div class="mbd">' +
+      '<p class="small muted">Explique o motivo. Essa justificativa fica registrada na auditoria.</p>' +
+      '<label class="small" style="display:block">Justificativa<textarea id="rJust" rows="3" style="width:100%;margin-top:3px"></textarea></label>' +
+      '<div id="rErro" class="small" style="color:#b91c1c;min-height:16px"></div></div>' +
+      '<div class="mf"><button class="btn" data-av="cancelar">Cancelar</button><button class="btn pri" data-av="ok">Reabrir mês</button></div>');
+    w.querySelector('[data-av="cancelar"]').onclick = () => fecharModal(w);
+    w.querySelector('[data-av="ok"]').onclick = async () => {
+      try {
+        await rpc('ponto_reabrir_mes', { p_mes: mes, p_justificativa: w.querySelector('#rJust').value || '' });
+        fecharModal(w); toast('Mês reaberto.');
+        estado.mes = null; await carregar();
+      } catch (e) { w.querySelector('#rErro').textContent = msgErro(e); }
+    };
+    setTimeout(() => { const i = w.querySelector('#rJust'); if (i) i.focus(); }, 50);
+  }
+  function navegar(dir) {
+    const lista = funcionariosAtivos().filter(f => !estado.fSetor || String(f.setorId) === estado.fSetor);
+    const i = lista.findIndex(f => f.id === estado.fFunc);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= lista.length) return;
+    estado.fFunc = lista[j].id;
+    if (root.render) root.render();
+  }
   function acao(el) {
     const a = el.dataset.act;
     if (a === 'pontoDefinir') return definirPin(el.dataset.id, el.dataset.nome);
+    if (a === 'pontoFiltroPres') { const k = el.dataset.k; estado.filtroPres = estado.filtroPres === k ? 'todos' : k; if (root.render) root.render(); return; }
+    if (a === 'pontoNav') return navegar(+el.dataset.dir);
+    if (a === 'pontoFechar') return fecharMes();
+    if (a === 'pontoReabrir') return reabrirMes();
     if (a === 'pontoJornada') return abrirJornada(el.dataset.id, el.dataset.nome);
     if (a === 'pontoCopiarLink') {
       const txt = el.dataset.link;
@@ -732,7 +836,11 @@
   function mudarMes(v) { if (/^\d{4}-\d{2}$/.test(v)) { UI.pontoMes = v; estado.mes = null; if (root.render) root.render(); } }
 
   document.addEventListener('change', function (ev) {
-    if (ev.target && ev.target.matches && ev.target.matches('input[data-act="pontoMes"]')) mudarMes(ev.target.value);
+    const t = ev.target;
+    if (!t || !t.matches) return;
+    if (t.matches('input[data-act="pontoMes"]')) mudarMes(t.value);
+    if (t.matches('select[data-act="pontoFiltroSetor"]')) { estado.fSetor = t.value; estado.fFunc = ''; if (root.render) root.render(); }
+    if (t.matches('select[data-act="pontoFiltroFunc"]')) { estado.fFunc = t.value; if (root.render) root.render(); }
   });
 
   root.PONTO = {
