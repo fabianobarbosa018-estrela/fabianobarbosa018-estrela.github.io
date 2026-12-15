@@ -317,6 +317,8 @@
     catch (e) { estado.jornadas = {}; }
     try { estado.fech = (await rpc('ponto_listar_fechamentos')) || []; }
     catch (e) { estado.fech = []; }
+    try { estado.just = (await rpc('ponto_listar_justificativas')) || []; }
+    catch (e) { estado.just = []; }
     /* publica a situação dos dias para o espelho do funcionário (não bloqueia a tela) */
     try {
       estado.snap = snapshotMes(mes);
@@ -645,12 +647,59 @@
       '<td style="' + TD + 'font-weight:700">-' + fmtHM(t.falta) + '</td></tr></tfoot></table></div>';
     return h;
   }
-  function espelhoFuncionario(dias, extra) {
+  /* Resumo mensal de jornada (seção 8): tudo calculado a partir das batidas, da escala e das justificativas aprovadas.
+     Compensações, descontos e saldo anterior dependem do banco de horas: aparecem como "—" até essa parte existir. */
+  function resumoMes(dias, fid) {
+    const t = totaisEspelho(dias);
+    const mes = dias.length ? dias[0].dt.slice(0, 7) : '';
+    const just = {};
+    (estado.just || []).forEach(j => {
+      if (j.f !== fid || j.status !== 'aprovada') return;
+      const ini = j.dia, fim = j.dia_fim || j.dia;
+      dias.forEach(d => { if (d.dt >= ini && d.dt <= fim) just[d.dt] = j.tipo; });
+    });
+    const previstas = dias.reduce((a, d) => a + (d.carga || 0), 0);
+    const semBatida = dias.filter(d => d.sit === 'Falta');
+    const faltasJ = semBatida.filter(d => just[d.dt] === 'falta' || just[d.dt] === 'atestado').length;
+    const faltasI = semBatida.length - faltasJ;
+    const atrasos = dias.filter(d => d.atraso > 0).length;
+    const feriadosTrab = dias.filter(d => d.trabalhou && /Feriado/.test(d.sit)).length;
+    const afast = dias.filter(d => ['afast', 'suspensao', 'atestado'].indexOf(d.tp) >= 0 || just[d.dt] === 'atestado').length;
+    const saldo = t.extra - t.falta;
+    const incompletos = t.incompletos;
+    const tile = (rot, val, cor, bg) => '<div style="background:' + bg + ';border-radius:8px;padding:8px 10px"><div class="small" style="color:#6b7280">' + rot + '</div><div style="font-weight:700;color:' + cor + ';font-size:15px">' + val + '</div></div>';
+    const sinal = v => (v >= 0 ? '+' : '-') + fmtHM(Math.abs(v));
+    const cinza = '#6b7280', verde = PRI, vermelho = '#b91c1c', amarelo = '#92400e', azul = '#1d4ed8';
+    const pend = [];
+    if (incompletos) pend.push(incompletos + ' batida(s) incompleta(s)');
+    if (faltasI) pend.push(faltasI + ' falta(s) sem justificativa');
+    return '<div class="card mb" style="margin-top:10px;padding:12px;border:1px solid ' + BORDA + '"><b>Resumo mensal de jornada</b>' +
+      '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px">' +
+      tile('Saldo do mês', sinal(saldo), saldo >= 0 ? verde : vermelho, saldo >= 0 ? '#e3f3ec' : '#fdecec') +
+      tile('Horas extras positivas', '+' + fmtHM(t.extra), verde, '#e3f3ec') +
+      tile('Horas negativas', '-' + fmtHM(t.falta), vermelho, '#fdecec') +
+      tile('Horas previstas', fmtHM(previstas), cinza, '#f1f5f7') +
+      tile('Horas trabalhadas', fmtHM(t.trab), cinza, '#f1f5f7') +
+      tile('Dias trabalhados', String(t.dias), cinza, '#f1f5f7') +
+      tile('Folgas', String(t.folgas), cinza, '#f1f5f7') +
+      tile('Faltas justificadas', String(faltasJ), cinza, '#f1f5f7') +
+      tile('Faltas injustificadas', String(faltasI), faltasI ? vermelho : cinza, faltasI ? '#fdecec' : '#f1f5f7') +
+      tile('Atrasos', String(atrasos), atrasos ? amarelo : cinza, atrasos ? '#fdf3dc' : '#f1f5f7') +
+      tile('Feriados trabalhados', String(feriadosTrab), cinza, '#f1f5f7') +
+      tile('Dias de afastamento', String(afast), cinza, '#f1f5f7') +
+      tile('Horas compensadas', '—', azul, '#e0ecff') +
+      tile('Horas descontadas', '—', cinza, '#f1f5f7') +
+      tile('Saldo do mês anterior', '—', cinza, '#f1f5f7') +
+      tile('Saldo acumulado', '—', cinza, '#f1f5f7') +
+      '</div>' + (pend.length ? '<div class="small" style="margin-top:8px;color:' + amarelo + '">Pendências: ' + pend.join(' · ') + '</div>' : '') +
+      '<div class="small muted" style="margin-top:6px">Compensações, descontos e saldos anteriores aparecem quando o banco de horas estiver ativo.</div></div>';
+  }
+  function espelhoFuncionario(dias, extra, fid) {
     const t = totaisEspelho(dias);
     const chip = (x, c) => '<span style="background:#f3f4f6;color:' + (c || '#374151') + ';border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600">' + x + '</span>';
     return (extra || '') + '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">' +
       chip(t.dias + (t.dias === 1 ? ' dia trabalhado' : ' dias trabalhados')) + chip('Trabalhado ' + fmtHM(t.trab)) +
-      chip('Atrasos ' + fmtHM(t.atraso)) + chip('Extras +' + fmtHM(t.extra), PRI) + chip('Faltantes -' + fmtHM(t.falta), '#b91c1c') + '</div>' + tabelaEspelho(dias);
+      chip('Atrasos ' + fmtHM(t.atraso)) + chip('Extras +' + fmtHM(t.extra), PRI) + chip('Faltantes -' + fmtHM(t.falta), '#b91c1c') + '</div>' + tabelaEspelho(dias) + resumoMes(dias, fid);
   }
   /* Fechamento do mês: fechar só meses encerrados; reabrir exige justificativa. Não altera marcações. */
   function barraFechamento() {
@@ -701,7 +750,7 @@
         '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:150px"><b>' + esc(f.nome) + '</b> <span class="small muted">' + esc(f.funcao || '') + '</span></div>' +
         '<span style="border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;background:' + (tem ? '#e3f3ec' : '#fdf3dc') + ';color:' + (tem ? PRI : OURO) + '">' + (tem ? 'PIN definido' : 'Sem PIN') + '</span>' +
         '<button class="btn sm' + (tem ? '' : ' pri') + '" data-act="pontoDefinir" data-id="' + esc(f.id) + '" data-nome="' + esc(f.nome) + '">' + (tem ? 'Redefinir PIN' : 'Definir PIN') + '</button></div>' +
-        espelhoFuncionario(dias, cabecalhoEspelho(f) + jornadaBloco(f)) + '</div>';
+        espelhoFuncionario(dias, cabecalhoEspelho(f) + jornadaBloco(f), f.id) + '</div>';
     }).join('') + '</div>';
     return h;
   }

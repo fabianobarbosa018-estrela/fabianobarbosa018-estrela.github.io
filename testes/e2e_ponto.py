@@ -173,7 +173,8 @@ def rodar(modo):
 
         # Filtro por funcionário e navegação ‹ › entre funcionários
         A.select_option('select[data-act="pontoFiltroFunc"]', fid); A.wait_for_timeout(600)
-        check(A.locator('#pontoEspelho .card').count() == 1 and A.locator('button[data-act="pontoNav"]').count() == 2, modo + ': filtro de funcionário mostra só um espelho, com ‹ e ›')
+        check(A.locator('#pontoEspelho table').count() == 1 and A.locator('button[data-act="pontoNav"]').count() == 2, modo + ': filtro de funcionário mostra só um espelho, com ‹ e ›')
+        check('Resumo mensal de jornada' in A.inner_text('body') and 'Saldo do mês' in A.inner_text('body'), modo + ': espelho traz o resumo mensal de jornada')
         A.select_option('select[data-act="pontoFiltroFunc"]', ''); A.wait_for_timeout(600)
         check('Banco de horas' in A.inner_text('body'), modo + ': resumo mostra o banco de horas do mês')
 
