@@ -1963,7 +1963,7 @@ input.sw:disabled{opacity:.5;cursor:not-allowed}
         var st = statusDia(e && e.atribuicoes ? e.atribuicoes[f.id] : null, d, f, !!e);
         var base = (st === 'T' || st === 'X') ? 'trab' : st === 'F' ? 'folga' : st === 'V' ? 'ferias' : (!e && f.ativo && !f.foraEscala && !(f.dataEntrada && d < f.dataEntrada)) ? 'semEscala' : 'fora';
         var a = aj[f.id] && aj[f.id][d], tipo = a && VT_TIPOS[a.t] ? a.t : base, alerta = null;
-        if (!(a && VT_TIPOS[a.t]) && tipo === 'trab' && pt && pt.inicio && d >= pt.inicio && d < hoje) {
+        if (!(a && VT_TIPOS[a.t]) && tipo === 'trab' && pt && pt.inicio && d >= pt.inicio && d < hoje && (!pt.piloto || pt.piloto.indexOf(f.id) >= 0)) {
           var pj = pt.just && pt.just[f.id] && pt.just[f.id][d], pn = (pt.marc && pt.marc[f.id] && pt.marc[f.id][d]) || 0;
           if (pj === 'atestado') tipo = 'atestado';           /* atestado aprovado: não paga o VT do dia */
           else if (pj === 'falta') tipo = 'faltaJ';           /* falta justificada aprovada: não paga */
@@ -5160,24 +5160,37 @@ function vtCarregarPonto(ym) {
 function vtPontoInvalidar() { Object.keys(vtPontoCache).forEach(k => delete vtPontoCache[k]); }
 function vtBannerPonto(ym) {
   const c = vtPontoCache[ym] || {};
-  const cor = (t, bg, fg) => `<div class="small" style="margin:8px 0;padding:8px 10px;border-radius:8px;background:${bg};color:${fg}">${t}</div>`;
-  if (c.carregando && !c.dados) return cor('Conferindo as batidas do ponto…', '#f1f5f7', '#374151');
-  if (c.erro) return cor('Não foi possível conferir com o ponto (' + esc(c.erro) + '). Este cálculo usa só a escala.', '#fdecec', '#b91c1c');
-  if (c.dados && c.dados.inicio) return cor('Conferido com o ponto desde ' + esc(c.dados.inicio.slice(8, 10) + '/' + c.dados.inicio.slice(5, 7) + '/' + c.dados.inicio.slice(0, 4)) + '. Dia previsto sem batida = falta (não recebe VT). ⚠ = batida incompleta, recebe VT, conferir.', '#e3f3ec', '#065f46');
-  /* sem data de início: a conferência fica desligada até o administrador escolher a data */
-  return cor('A conferência com o ponto ainda não está ativa: o VT usa só a escala. ' +
-    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px"><label>A partir de <input type="date" id="vtInicioPonto" style="padding:4px"></label>' +
-    '<button class="btn sm pri" onclick="vtAtivarPonto()">Ativar conferência</button></div>', '#f1f5f7', '#374151');
+  const dados = c.dados || {};
+  const data = dados.inicio || '';
+  const pil = Array.isArray(dados.piloto) ? dados.piloto : null;
+  const ativos = (S.funcionarios || []).filter(f => f.ativo !== false).slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const marcado = f => !pil || pil.indexOf(f.id) >= 0;
+  const br = d => d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4);
+  let txt, ok = false;
+  if (c.carregando && !c.dados) txt = 'Conferindo as batidas do ponto…';
+  else if (c.erro) txt = 'Não foi possível conferir com o ponto (' + esc(c.erro) + '). Este cálculo usa só a escala.';
+  else if (data) { ok = true; txt = 'Conferência ativa desde ' + br(data) + (pil ? ' só para ' + pil.length + ' funcionário(s)' : ' para todos') + '. Previsto sem batida = falta (não recebe VT). ⚠ = batida incompleta.'; }
+  else txt = 'Conferência com o ponto desligada: o VT usa só a escala.';
+  const controles = '<div style="margin-top:8px"><label class="small">Começa em <input type="date" id="vtInicioPonto" value="' + esc(data) + '" style="padding:4px"></label></div>' +
+    '<div class="small muted" style="margin-top:8px">Quem entra na conferência (desmarcados recebem o VT pela escala, como antes):</div>' +
+    '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:4px">' + ativos.map(f => '<label class="small"><input type="checkbox" class="vtPilotoChk" value="' + esc(f.id) + '"' + (marcado(f) ? ' checked' : '') + '> ' + esc(f.nome) + '</label>').join('') + '</div>' +
+    '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn sm pri" onclick="vtSalvarPonto(false)">' + (data ? 'Salvar' : 'Ativar conferência') + '</button>' +
+    (data ? '<button class="btn sm" onclick="vtSalvarPonto(true)">Desligar</button>' : '') + '</div>';
+  return '<div class="small" style="margin:8px 0;padding:8px 10px;border-radius:8px;background:' + (ok ? '#e3f3ec' : '#f1f5f7') + ';color:' + (ok ? '#065f46' : '#374151') + '">' + txt + controles + '</div>';
 }
-async function vtAtivarPonto() {
-  const d = (document.getElementById('vtInicioPonto') || {}).value;
-  if (!d) return toast('Escolha a data de início.');
+async function vtSalvarPonto(desligar) {
+  const d = desligar ? '' : ((document.getElementById('vtInicioPonto') || {}).value || '');
+  const chks = [...document.querySelectorAll('.vtPilotoChk')];
+  const ids = chks.filter(x => x.checked).map(x => x.value);
+  if (d && !ids.length) return toast('Marque pelo menos um funcionário.');
+  const todos = ids.length === chks.length;
   try {
     await Nuvem.rpc('ponto_definir_vt_inicio', { p_data: d });
+    await Nuvem.rpc('ponto_definir_vt_piloto', { p_ids: todos ? '' : ids.join(',') });
     vtPontoInvalidar();
-    toast('Conferência com o ponto ativa a partir de ' + d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) + '.');
+    toast(d ? 'Conferência salva.' : 'Conferência desligada.');
     render();
-  } catch (e) { toast('Não foi possível ativar: ' + ((e && (e.code || e.message)) || 'erro')); }
+  } catch (e) { toast('Não foi possível salvar: ' + ((e && (e.code || e.message)) || 'erro')); }
 }
 function vtModelo(ym) {
   vtCarregarPonto(ym);
