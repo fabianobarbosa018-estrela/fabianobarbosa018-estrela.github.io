@@ -43,6 +43,8 @@
     fech: null, just: null, filtroPres: 'todos', fFunc: '', fSetor: '' };
 
   function rpc(fn, args, semToken) {
+    /* batida, pedido, decisão ou fechamento mudou: o vale-transporte precisa reler o ponto */
+    if (/^ponto_(registrar|solicitar|decidir|fechar|reabrir|salvar|definir|revogar|desativar)/.test(fn) && typeof vtPontoInvalidar === 'function') vtPontoInvalidar();
     if (typeof Nuvem !== 'undefined' && Nuvem.rpc) return Nuvem.rpc(fn, args, semToken);
     return Promise.reject(Object.assign(new Error('SEM_CONEXAO'), { code: 'SEM_CONEXAO' }));
   }
