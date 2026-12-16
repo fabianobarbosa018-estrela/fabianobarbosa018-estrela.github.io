@@ -46,6 +46,8 @@ def rodar(modo):
         A.goto(BASE + '#ponto'); A.wait_for_timeout(1500)
 
         # Admin define PIN: 3 dígitos é recusado; 4 dígitos é aceito e não fica em texto puro
+        A.select_option('select[data-act="pontoFiltroFunc"]', fid); A.wait_for_timeout(600)
+        A.locator('button[data-act="pontoSecFunc"][data-sec="pin"]').click(); A.wait_for_timeout(400)
         A.locator('[data-act="pontoDefinir"][data-id="%s"]' % fid).first.click(); A.wait_for_selector('#pinNovo')
         A.fill('#pinNovo', '123'); A.locator('#modals .mbg').last.locator('[data-av="ok"]').click(); A.wait_for_timeout(600)
         check(ponte.sql("select count(*) from esc_ponto_pins where funcionario_id=%s", (fid,))[0][0] == 0, modo + ': PIN com 3 dígitos é recusado')
@@ -135,11 +137,15 @@ def rodar(modo):
         # Administrador: espelho mostra as batidas com o nome de cada uma
         A.evaluate('render()'); A.wait_for_timeout(300)
         A.reload(); A.wait_for_timeout(1500)
+        A.wait_for_selector('select[data-act="pontoFiltroFunc"]'); A.select_option('select[data-act="pontoFiltroFunc"]', fid); A.wait_for_timeout(600)
+        A.locator('button[data-act="pontoSecFunc"][data-sec="espelho"]').click(); A.wait_for_timeout(400)
         corpo_adm = A.inner_text('body')
         check('E1' in corpo_adm and 'S1' in corpo_adm and 'Totais' in corpo_adm, modo + ': espelho mostra a tabela mensal com batidas numeradas e totais')
         check(A.locator('#pontoEspelho table tbody tr').count() >= 28, modo + ': espelho lista todos os dias do mês')
+        A.select_option('select[data-act="pontoFiltroFunc"]', fid); A.wait_for_timeout(600)
+        A.locator('button[data-act="pontoSecFunc"][data-sec="jornada"]').click(); A.wait_for_timeout(400)
         A.locator('[data-act="pontoJornada"][data-id="%s"]' % fid).first.click(); A.wait_for_selector('#jEnt')
-        A.fill('#jEnt', '09:00'); A.fill('#jSai', '18:00'); A.fill('#jInt', '60')
+        A.fill('#jEnt', '09:00'); A.fill('#jSai', '18:00'); A.fill('#jInt', '60'); A.fill('#jInt2', '0')
         A.locator('#modals .mbg').last.locator('[data-av="ok"]').click(); A.wait_for_timeout(900)
         check(ponte.sql("select carga_min from esc_ponto_jornadas where funcionario_id=%s", (fid,))[0][0] == 480, modo + ': jornada 09h-18h com 1h de intervalo gera carga de 8h')
         check('Jornada prevista' in A.inner_text('body') and '09:00' in A.inner_text('body'), modo + ': espelho mostra a jornada prevista')
@@ -173,9 +179,11 @@ def rodar(modo):
 
         # Filtro por funcionário e navegação ‹ › entre funcionários
         A.select_option('select[data-act="pontoFiltroFunc"]', fid); A.wait_for_timeout(600)
+        A.locator('button[data-act="pontoSecFunc"][data-sec="espelho"]').click(); A.wait_for_timeout(400)
         check(A.locator('#pontoEspelho > div.card').count() == 1 and A.locator('button[data-act="pontoNav"]').count() == 2, modo + ': filtro de funcionário mostra só um espelho, com ‹ e ›')
 
         # Banco de horas: lançar crédito de 1h30 pelo espelho e ver o saldo
+        A.locator('button[data-act="pontoSecFunc"][data-sec="banco"]').click(); A.wait_for_timeout(400)
         A.locator('button[data-act="pontoBancoLancar"]').first.click(); A.wait_for_timeout(500)
         A.fill('#bHoras', '01:30'); A.fill('#bMotivo', 'Extras do fechamento de teste')
         A.locator('#modals .mbg').last.locator('[data-av="ok"]').click(); A.wait_for_timeout(900)
@@ -192,11 +200,26 @@ def rodar(modo):
         A.locator('#modals .mbg').last.locator('[data-av="cancelar"]').click(); A.wait_for_timeout(300)
 
         # Licença de dias: férias de 2 dias começando hoje; o dia aparece no espelho com o nome do tipo e sem falta
+        A.locator('button[data-act="pontoSecFunc"][data-sec="lanc"]').click(); A.wait_for_timeout(400)
         A.locator('button[data-act="pontoLicencaLancar"]').first.click(); A.wait_for_timeout(500)
+        A.locator('input[name="lModo"][value="licenca"]').check(); A.wait_for_timeout(200)
         A.select_option('#lJust', 'FERIAS'); A.fill('#lQtd', '2'); A.wait_for_timeout(200)
         check(A.input_value('#lFim') != '', modo + ': data fim calcula a partir da quantidade de dias')
         A.locator('#modals .mbg').last.locator('[data-av="ok"]').click(); A.wait_for_timeout(900)
-        check('Licença lançada.' in A.inner_text('body') and 'Ferias' in A.inner_text('#pontoEspelho'), modo + ': licença de dias aparece no espelho')
+        check('Licença lançada.' in A.inner_text('body') and 'Ferias' in A.inner_text('#pontoLancSec'), modo + ': licença de dias aparece no espelho')
+
+        # Justificar um dia (como no iFractal): atestado com 2 horas justificadas e observação
+        A.locator('button[data-act="pontoLicencaLancar"]').first.click(); A.wait_for_timeout(500)
+        A.locator('input[name="lModo"][value="justificar"]').check(); A.wait_for_timeout(200)
+        A.select_option('#lJust', 'ATESTADO MEDICO'); A.fill('#lMinJ', '02:00'); A.fill('#lObs', 'Atestado entregue na recepção')
+        A.locator('#modals .mbg').last.locator('[data-av="ok"]').click(); A.wait_for_timeout(900)
+        check('Justificativa lançada.' in A.inner_text('body') and 'Atestado medico' in A.inner_text('#pontoLancSec'), modo + ': justificativa de um dia aparece no espelho')
+        A.locator('button[data-act="pontoLicencaLancar"]').first.click(); A.wait_for_timeout(500)
+        A.locator('input[name="lModo"][value="justificar"]').check(); A.fill('#lMinJ', '25:00'); A.select_option('#lJust', 'FERIAS')
+        A.locator('#modals .mbg').last.locator('[data-av="ok"]').click(); A.wait_for_timeout(600)
+        check('Informe um tempo válido' in A.inner_text('#modals .mbg:last-child'), modo + ': horas justificadas inválidas são recusadas')
+        A.locator('#modals .mbg').last.locator('[data-av="cancelar"]').click(); A.wait_for_timeout(300)
+        A.locator('button[data-act="pontoSecFunc"][data-sec="espelho"]').click(); A.wait_for_timeout(400)
         check('Resumo mensal de jornada' in A.inner_text('body') and 'Saldo do mês' in A.inner_text('body'), modo + ': espelho traz o resumo mensal de jornada')
         A.select_option('select[data-act="pontoFiltroFunc"]', ''); A.wait_for_timeout(600)
         check('Banco de horas' in A.inner_text('body'), modo + ': resumo mostra o banco de horas do mês')

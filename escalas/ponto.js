@@ -47,7 +47,7 @@
   const msgErro = e => MSG[e && (e.code || e.message)] || ('Algo deu errado: ' + ((e && (e.message || e.code)) || 'tente de novo') + '.');
   const hashBater = () => (location.hash || '').replace('#', '') === 'bater';
   const estado = { mes: null, marc: [], pins: [], carregando: false, erro: null, corr: null, aud: null, snap: null, jornadas: {}, erroAba: null, timerPres: null,
-    fech: null, just: null, filtroPres: 'todos', fFunc: '', fSetor: '', banco: {}, dias: [] };
+    fech: null, just: null, filtroPres: 'todos', fFunc: '', fSetor: '', banco: {}, dias: [], secFunc: 'espelho' };
 
   function rpc(fn, args, semToken) {
     /* batida, pedido, decisão ou fechamento mudou: o vale-transporte precisa reler o ponto */
@@ -713,7 +713,7 @@
     const chip = (x, c) => '<span style="background:#f3f4f6;color:' + (c || '#374151') + ';border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600">' + x + '</span>';
     return (extra || '') + '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">' +
       chip(t.dias + (t.dias === 1 ? ' dia trabalhado' : ' dias trabalhados')) + chip('Trabalhado ' + fmtHM(t.trab)) +
-      chip('Atrasos ' + fmtHM(t.atraso)) + chip('Extras +' + fmtHM(t.extra), PRI) + chip('Faltantes -' + fmtHM(t.falta), '#b91c1c') + '</div>' + tabelaEspelho(dias) + resumoMes(dias, fid) + bancoBloco(fid) + licBloco(fid);
+      chip('Atrasos ' + fmtHM(t.atraso)) + chip('Extras +' + fmtHM(t.extra), PRI) + chip('Faltantes -' + fmtHM(t.falta), '#b91c1c') + '</div>' + tabelaEspelho(dias) + resumoMes(dias, fid);
   }
   /* Banco de horas: lista e saldo do funcionário; carrega sob demanda e redesenha ao chegar. */
   function bancoDe(fid) {
@@ -757,42 +757,70 @@
       : '<tr><td colspan="4" class="muted" style="padding:8px">Nenhuma licença lançada.</td></tr>';
     return '<div class="card mb" style="margin-top:10px;padding:12px;border:1px solid ' + BORDA + '">' +
       '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="flex:1">Licenças de dias</b>' +
-      '<button class="btn sm pri" data-act="pontoLicencaLancar" data-id="' + esc(fid) + '">Lançar licenças de dias</button></div>' +
+      '<button class="btn sm pri" data-act="pontoLicencaLancar" data-id="' + esc(fid) + '">Justificar / lançar licenças</button></div>' +
       '<div style="overflow-x:auto;margin-top:8px"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="text-align:left;color:#6b7280">' +
       '<th style="padding:4px 8px">Período</th><th style="padding:4px 8px">Justificativa</th><th style="padding:4px 8px;text-align:right">Dias</th><th style="padding:4px 8px">Lançado por</th></tr></thead>' +
       '<tbody>' + linhas + '</tbody></table></div></div>';
   }
-  /* Janela igual à do iFractal: justificativa, data início, quantidade de dias e data fim (calculada). Só administrador. */
+  /* Janela igual à do iFractal: "Justificar" (um dia, com horas parciais e observação) ou "Lançar licenças de dias"
+     (justificativa, data início, quantidade de dias e data fim calculada). Só administrador. Não altera marcações. */
   function lancarLicencas(fid) {
     const f = funcionariosAtivos().find(x => x.id === fid);
     const hoje = hojeISO();
     const opcoes = JUSTIFICATIVAS.map(k => '<option value="' + k + '">' + esc(nomeJustificativa(k)) + '</option>').join('');
-    const w = abrirModal('<div class="mh">Lançar licenças de dias</div><div class="mbd">' +
+    const w = abrirModal('<div class="mh">Justificar / lançar licenças</div><div class="mbd">' +
       '<p class="small muted">' + esc(f ? f.nome : '') + '. Lançamento não é apagado: para corrigir, faça outro lançamento.</p>' +
+      '<div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:8px">' +
+      '<label class="small" style="display:flex;gap:6px;align-items:center"><input type="radio" name="lModo" value="justificar" checked> Justificar</label>' +
+      '<label class="small" style="display:flex;gap:6px;align-items:center"><input type="radio" name="lModo" value="licenca"> Lançar licenças de dias</label></div>' +
       '<label class="small" style="display:block">Justificativa *<select id="lJust" style="width:100%;margin-top:3px"><option value="">Escolha</option>' + opcoes + '</select></label>' +
-      '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">' +
+      '<div id="lCampoJ" style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">' +
+      '<label class="small" style="flex:1;min-width:140px">Data *<input id="lDiaJ" type="date" value="' + hoje + '" style="width:100%;margin-top:3px"></label>' +
+      '<label class="small" style="flex:1;min-width:140px">Horas justificadas (parcial, HH:MM)<input id="lMinJ" placeholder="vazio = dia inteiro" style="width:100%;margin-top:3px"></label></div>' +
+      '<label id="lCampoJ2" class="small" style="display:block;margin-top:8px">Observação<textarea id="lObs" rows="2" style="width:100%;margin-top:3px"></textarea></label>' +
+      '<div id="lCampoL" style="display:none;gap:8px;margin-top:8px;flex-wrap:wrap">' +
       '<label class="small" style="flex:1;min-width:140px">Data início *<input id="lIni" type="date" value="' + hoje + '" style="width:100%;margin-top:3px"></label>' +
       '<label class="small" style="flex:1;min-width:120px">Quantidade de dias *<input id="lQtd" type="number" min="1" max="366" value="1" style="width:100%;margin-top:3px"></label>' +
       '<label class="small" style="flex:1;min-width:140px">Data fim<input id="lFim" type="date" disabled style="width:100%;margin-top:3px"></label></div>' +
       '<div id="lErro" class="small" style="color:#b91c1c;min-height:16px;margin-top:6px"></div></div>' +
       '<div class="mf"><button class="btn" data-av="cancelar">Cancelar</button><button class="btn pri" data-av="ok">Salvar</button></div>');
+    const modo = () => (w.querySelector('input[name="lModo"]:checked') || {}).value || 'justificar';
+    const mostrar = () => {
+      const lic = modo() === 'licenca';
+      w.querySelector('#lCampoJ').style.display = lic ? 'none' : 'flex';
+      w.querySelector('#lCampoJ2').style.display = lic ? 'none' : 'block';
+      w.querySelector('#lCampoL').style.display = lic ? 'flex' : 'none';
+    };
     const calcFim = () => {
       const ini = w.querySelector('#lIni').value, q = parseInt(w.querySelector('#lQtd').value, 10);
       if (!ini || !(q >= 1)) { w.querySelector('#lFim').value = ''; return; }
       const d = new Date(ini + 'T12:00:00'); d.setDate(d.getDate() + q - 1);
       w.querySelector('#lFim').value = d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
     };
+    w.querySelectorAll('input[name="lModo"]').forEach(r => r.addEventListener('change', mostrar));
     w.querySelector('#lIni').addEventListener('input', calcFim);
     w.querySelector('#lQtd').addEventListener('input', calcFim);
-    calcFim();
+    mostrar(); calcFim();
     w.querySelector('[data-av="cancelar"]').onclick = () => fecharModal(w);
     w.querySelector('[data-av="ok"]').onclick = async () => {
       const tipo = w.querySelector('#lJust').value;
       if (!tipo) { w.querySelector('#lErro').textContent = 'Escolha a justificativa.'; return; }
       try {
-        const r = await rpc('ponto_lancar_dias', { p_funcionario: fid, p_tipo: tipo, p_dia_ini: w.querySelector('#lIni').value, p_quantidade: parseInt(w.querySelector('#lQtd').value, 10) });
+        let r;
+        if (modo() === 'licenca') {
+          r = await rpc('ponto_lancar_dias', { p_funcionario: fid, p_tipo: tipo, p_dia_ini: w.querySelector('#lIni').value, p_quantidade: parseInt(w.querySelector('#lQtd').value, 10) });
+        } else {
+          const txt = w.querySelector('#lMinJ').value.trim();
+          let minutos = null;
+          if (txt) {
+            const m = /^(\d{1,2}):([0-5]\d)$/.exec(txt);
+            if (!m) { w.querySelector('#lErro').textContent = 'Informe as horas no formato HH:MM, ou deixe vazio para o dia inteiro.'; return; }
+            minutos = (+m[1]) * 60 + (+m[2]);
+          }
+          r = await rpc('ponto_lancar_justificativa', { p_funcionario: fid, p_tipo: tipo, p_dia: w.querySelector('#lDiaJ').value, p_minutos: minutos, p_observacao: w.querySelector('#lObs').value || '' });
+        }
         if (r && r.ok === false) { w.querySelector('#lErro').textContent = MSG[r.erro] || 'Não foi possível lançar.'; return; }
-        fecharModal(w); toast('Licença lançada.');
+        fecharModal(w); toast(modo() === 'licenca' ? 'Licença lançada.' : 'Justificativa lançada.');
         estado.dias = (await rpc('ponto_listar_dias')) || estado.dias;
         if (root.render) root.render();
       } catch (e) { w.querySelector('#lErro').textContent = msgErro(e); }
@@ -887,15 +915,33 @@
     }, { trab: 0, extra: 0, falta: 0, atraso: 0, incompletos: 0 });
     h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">' + [['Funcionários', visiveis.length], ['Horas trabalhadas', fmtHM(geral.trab)], ['Horas extras', '+' + fmtHM(geral.extra)], ['Atrasos', fmtHM(geral.atraso)], ['Faltantes', '-' + fmtHM(geral.falta)], ['Banco de horas (saldo)', (geral.extra - geral.falta >= 0 ? '+' : '-') + fmtHM(Math.abs(geral.extra - geral.falta))], ['Dias com batida faltando', geral.incompletos]]
       .map(([k, v]) => '<span style="background:#f3f4f6;border-radius:8px;padding:6px 10px;font-size:13px"><span class="muted">' + k + ': </span><b>' + v + '</b></span>').join('') + '</div>';
-    h += '<div id="pontoEspelho">' + (visiveis.length ? '' : '<p class="muted">Nenhum funcionário neste filtro.</p>') + visiveis.map(f => {
-      const tem = estado.pins.indexOf(f.id) >= 0;
+    const pinBadge = f => { const tem = estado.pins.indexOf(f.id) >= 0; return '<span style="border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;background:' + (tem ? '#e3f3ec' : '#fdf3dc') + ';color:' + (tem ? PRI : OURO) + '">' + (tem ? 'PIN definido' : 'Sem PIN') + '</span>'; };
+    if (!estado.fFunc) {
+      /* sem funcionário escolhido: lista de cartões, um por funcionário */
+      h += '<p class="small muted" style="margin:0 0 8px">Escolha um funcionário para ver o espelho, a jornada, os lançamentos e o banco de horas dele.</p>' +
+        '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px">' + visiveis.map(f =>
+          '<button class="card" data-act="pontoEscolherFunc" data-id="' + esc(f.id) + '" style="text-align:left;padding:10px 12px;border:1px solid ' + BORDA + ';cursor:pointer">' +
+          '<b>' + esc(f.nome) + '</b><div class="small muted">' + esc(f.funcao || '') + '</div><div style="margin-top:6px">' + pinBadge(f) + '</div></button>').join('') + '</div>';
+    } else {
+      const f = visiveis[0];
+      if (!f) { h += '<p class="muted">Nenhum funcionário neste filtro.</p>'; return h; }
+      const sec = estado.secFunc || 'espelho';
+      const SECOES = [['espelho', 'Espelho'], ['jornada', 'Jornada'], ['lanc', 'Lançamentos e licenças'], ['banco', 'Banco de horas'], ['cad', 'Cadastro'], ['pin', 'PIN']];
       const dias = linhasEspelho(mesPonto(), estado.marc.filter(m => m.f === f.id), (estado.snap || {})[f.id], hojeISO(), (estado.jornadas || {})[f.id] || null, diasLancadosDe(f.id));
-      return '<div class="card mb" style="padding:12px;border:1px solid ' + BORDA + '">' +
-        '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:150px"><b>' + esc(f.nome) + '</b> <span class="small muted">' + esc(f.funcao || '') + '</span></div>' +
-        '<span style="border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;background:' + (tem ? '#e3f3ec' : '#fdf3dc') + ';color:' + (tem ? PRI : OURO) + '">' + (tem ? 'PIN definido' : 'Sem PIN') + '</span>' +
-        '<button class="btn sm' + (tem ? '' : ' pri') + '" data-act="pontoDefinir" data-id="' + esc(f.id) + '" data-nome="' + esc(f.nome) + '">' + (tem ? 'Redefinir PIN' : 'Definir PIN') + '</button></div>' +
-        espelhoFuncionario(dias, cabecalhoEspelho(f) + jornadaBloco(f), f.id) + '</div>';
-    }).join('') + '</div>';
+      h += '<div class="row mb" style="gap:6px;flex-wrap:wrap;align-items:center">' +
+        '<button class="btn sm" data-act="pontoEscolherFunc" data-id="">‹ Todos os funcionários</button>' +
+        '<b style="margin-left:4px">' + esc(f.nome) + '</b> ' + pinBadge(f) +
+        (estado.fFunc ? '' : '') + '</div>';
+      h += '<div class="row mb" style="gap:6px;flex-wrap:wrap">' + SECOES.map(([k, t]) => '<button class="btn sm' + (sec === k ? ' pri' : '') + '" data-act="pontoSecFunc" data-sec="' + k + '">' + esc(t) + '</button>').join('') + '</div>';
+      if (sec === 'espelho') h += '<div id="pontoEspelho"><div class="card mb" style="padding:12px;border:1px solid ' + BORDA + '">' +
+        espelhoFuncionario(dias, cabecalhoEspelho(f), f.id) + '</div></div>';
+      else if (sec === 'jornada') h += '<div id="pontoJornadaSec">' + jornadaBloco(f) + '</div>';
+      else if (sec === 'lanc') h += '<div id="pontoLancSec">' + licBloco(f.id) + '</div>';
+      else if (sec === 'banco') h += '<div id="pontoBancoSec">' + bancoBloco(f.id) + '</div>';
+      else if (sec === 'cad') h += listaCadastro([f]);
+      else h += '<div class="card mb" style="padding:12px;border:1px solid ' + BORDA + '"><p class="small muted">PIN de 4 dígitos usado para bater o ponto. O administrador define e redefine aqui.</p>' +
+        '<button class="btn' + (estado.pins.indexOf(f.id) >= 0 ? '' : ' pri') + '" data-act="pontoDefinir" data-id="' + esc(f.id) + '" data-nome="' + esc(f.nome) + '">' + (estado.pins.indexOf(f.id) >= 0 ? 'Redefinir PIN' : 'Definir PIN') + '</button></div>';
+    }
     return h;
   }
   async function decidirCorrecao(id, aprovar) {
@@ -999,29 +1045,30 @@
   }
   function jornadaBloco(f) {
     const j = (estado.jornadas || {})[f.id];
-    const txt = j ? 'Jornada prevista: <b>' + esc(j.entrada) + ' às ' + esc(j.saida) + '</b> · intervalo ' + j.intervalo + ' min · carga ' + fmtHM(j.carga)
+    const txt = j ? 'Jornada prevista: <b>' + esc(j.entrada) + ' às ' + esc(j.saida) + '</b> · intervalos ' + j.intervalo + ' + ' + (j.intervalo2 || 0) + ' min · carga ' + fmtHM(j.carga)
       : '<b>Sem jornada cadastrada.</b> Atrasos, faltas e extras não são calculados para este funcionário.';
     return '<div class="small" style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px"><span>' + txt + '</span>' +
       '<button class="btn sm" data-act="pontoJornada" data-id="' + esc(f.id) + '" data-nome="' + esc(f.nome) + '">' + (j ? 'Alterar jornada' : 'Cadastrar jornada') + '</button></div>';
   }
   function abrirJornada(fid, nome) {
-    const j = (estado.jornadas || {})[fid] || { entrada: '09:00', saida: '18:00', intervalo: 60 };
+    const j = (estado.jornadas || {})[fid] || { entrada: '09:00', saida: '18:00', intervalo: 60, intervalo2: 20 };
     const w = abrirModal('<div class="mh">Jornada — ' + esc(nome) + '</div><div class="mbd">' +
       '<label class="small" style="display:block">Entrada<input id="jEnt" type="time" value="' + esc(j.entrada) + '" style="width:100%;margin-top:3px"></label>' +
       '<label class="small" style="display:block;margin-top:10px">Saída<input id="jSai" type="time" value="' + esc(j.saida) + '" style="width:100%;margin-top:3px"></label>' +
-      '<label class="small" style="display:block;margin-top:10px">Intervalo (minutos)<input id="jInt" type="number" min="0" max="240" value="' + j.intervalo + '" style="width:100%;margin-top:3px"></label>' +
+      '<label class="small" style="display:block;margin-top:10px">Intervalo 1 (minutos, ex.: almoço)<input id="jInt" type="number" min="0" max="240" value="' + j.intervalo + '" style="width:100%;margin-top:3px"></label>' +
+      '<label class="small" style="display:block;margin-top:10px">Intervalo 2 (minutos, ex.: café)<input id="jInt2" type="number" min="0" max="240" value="' + (j.intervalo2 || 0) + '" style="width:100%;margin-top:3px"></label>' +
       '<p class="small muted" id="jCarga"></p><div id="jErro" class="small" style="color:#b91c1c;min-height:16px"></div></div>' +
       '<div class="mf"><button class="btn" data-av="cancelar">Cancelar</button><button class="btn pri" data-av="ok">Salvar jornada</button></div>', true);
     const calc = () => {
-      const c = hm(w.querySelector('#jSai').value) - hm(w.querySelector('#jEnt').value) - (+w.querySelector('#jInt').value || 0);
-      w.querySelector('#jCarga').textContent = c > 0 ? 'Carga diária: ' + fmtHM(c) : 'A saída precisa ser depois da entrada, descontado o intervalo.';
+      const c = hm(w.querySelector('#jSai').value) - hm(w.querySelector('#jEnt').value) - (+w.querySelector('#jInt').value || 0) - (+w.querySelector('#jInt2').value || 0);
+      w.querySelector('#jCarga').textContent = c > 0 ? 'Carga diária: ' + fmtHM(c) : 'A saída precisa ser depois da entrada, descontados os dois intervalos.';
     };
-    ['jEnt', 'jSai', 'jInt'].forEach(id => { w.querySelector('#' + id).oninput = calc; });
+    ['jEnt', 'jSai', 'jInt', 'jInt2'].forEach(id => { w.querySelector('#' + id).oninput = calc; });
     calc();
     w.querySelector('[data-av="cancelar"]').onclick = () => fecharModal(w);
     w.querySelector('[data-av="ok"]').onclick = async () => {
       try {
-        await rpc('ponto_salvar_jornada', { p_funcionario: fid, p_entrada: w.querySelector('#jEnt').value, p_saida: w.querySelector('#jSai').value, p_intervalo: +w.querySelector('#jInt').value });
+        await rpc('ponto_salvar_jornada_v2', { p_funcionario: fid, p_entrada: w.querySelector('#jEnt').value, p_saida: w.querySelector('#jSai').value, p_intervalo1: +w.querySelector('#jInt').value, p_intervalo2: +w.querySelector('#jInt2').value });
         fecharModal(w); toast('Jornada salva.');
         await carregar(); root.render();
       } catch (e) { w.querySelector('#jErro').textContent = msgErro(e); }
@@ -1091,6 +1138,8 @@
     if (a === 'pontoFiltroPres') { const k = el.dataset.k; estado.filtroPres = estado.filtroPres === k ? 'todos' : k; if (root.render) root.render(); return; }
     if (a === 'pontoNav') return navegar(+el.dataset.dir);
     if (a === 'pontoBancoLancar') return lancarBanco(el.dataset.id);
+    if (a === 'pontoEscolherFunc') { estado.fFunc = el.dataset.id || ''; estado.secFunc = 'espelho'; if (root.render) root.render(); return; }
+    if (a === 'pontoSecFunc') { estado.secFunc = el.dataset.sec; if (root.render) root.render(); return; }
     if (a === 'pontoLicencaLancar') return lancarLicencas(el.dataset.id);
     if (a === 'pontoFechar') return fecharMes();
     if (a === 'pontoReabrir') return reabrirMes();
