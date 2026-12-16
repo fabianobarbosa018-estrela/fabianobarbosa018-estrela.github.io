@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f4c5c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bater ponto">
+<title>Bater ponto · Hotel Fazenda Oásis</title>
+<link rel="manifest" href="bater.webmanifest">
+<link rel="icon" href="icone-192.png">
+<link rel="apple-touch-icon" href="icone-180.png">
+</head>
+<body>
+<script>
+/* Tela só de bater ponto (sem o sistema de gestão). A conexão é a mesma do sistema: chave pública (anon). */
+window.NUVEM = {"url": "https://cxddpwyqxfpjqrbcffhk.supabase.co", "key": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImN4ZGRwd3lxeGZwanFyYmNmZmhrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQxNTM1MjksImV4cCI6MjEwOTcyOTUyOX0.3e71_a8CQWfrRShr56pBAtt8aD4rg2U2J0JOS4b2OK8"};
+window.Nuvem = {
+  async rpc(fn, args, semToken) {
+    const body = Object.assign({}, args || {});
+    const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 20000);
+    let r;
+    try {
+      r = await fetch(NUVEM.url + '/rest/v1/rpc/' + fn, { method: 'POST', signal: ctrl.signal, headers: { 'Content-Type': 'application/json', apikey: NUVEM.key, Authorization: 'Bearer ' + NUVEM.key }, body: JSON.stringify(body) });
+    } catch (e) { const x = new Error('SEM_CONEXAO'); x.code = 'SEM_CONEXAO'; throw x; }
+    finally { clearTimeout(t); }
+    const txt = await r.text(); let j = null; try { j = txt ? JSON.parse(txt) : null; } catch (e) { }
+    if (!r.ok) { const x = new Error((j && j.message) || ('HTTP ' + r.status)); x.code = (j && j.message) || ('HTTP_' + r.status); x.hint = j && j.hint; throw x; }
+    return j;
+  }
+};
+</script>
+<script src="ponto.js?v=41"></script>
+<script>window.PONTO.publico();</script>
+</body>
+</html>
