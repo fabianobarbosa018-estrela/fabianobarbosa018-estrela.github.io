@@ -566,7 +566,7 @@
     const navItem = (k, t) => '<button class="pnav-item' + (aba === k ? ' on' : '') + '" data-act="pontoAba" data-aba="' + k + '">' + esc(t) + '</button>';
     const nav = '<nav class="ponto-nav" aria-label="Menu do ponto">' +
       '<div class="pnav-cat">Frequência</div>' +
-      '<div class="pnav-grp">Operação</div>' + navItem('marc', 'Espelho do mês') + navItem('pres', 'Presença agora') + navItem('corr', 'Correções' + (pendentes ? ' (' + pendentes + ')' : '')) +
+      '<div class="pnav-grp">Operação</div>' + navItem('marc', 'Espelho do mês') + navItem('dia', 'Ponto do dia') + navItem('pres', 'Presença agora') + navItem('corr', 'Correções' + (pendentes ? ' (' + pendentes + ')' : '')) +
       '<div class="pnav-grp">Relatório</div>' + navItem('aud', 'Auditoria') +
       '<button class="pnav-item" data-act="pontoXlsx">Exportar planilha (Excel)</button>' +
       '<button class="pnav-item" data-act="pontoCsv">Exportar para Excel (CSV)</button>' +
@@ -578,6 +578,7 @@
     if (estado.erro) cont += '<div class="alert e"><span class="ic">!</span><div>' + esc(estado.erro) + '</div></div>';
     if (estado.erroAba) cont += '<div class="alert e"><span class="ic">!</span><div>' + esc(estado.erroAba) + '</div></div>';
     if (aba === 'cad') cont += '<div class="row mb" style="gap:8px;flex-wrap:wrap"><button class="btn pri sm" data-act="pontoJornadaTodos">Definir jornada de todos</button></div>' + listaCadastro(lista);
+    else if (aba === 'dia') cont += vPontoDia(lista);
     else if (aba === 'pres') cont += vPresenca(lista);
     else if (aba === 'corr') cont += vCorrecoes();
     else if (aba === 'aud') cont += vAuditoria();
@@ -919,6 +920,35 @@
       (fechado ? '<button class="btn sm" data-act="pontoReabrir">Reabrir mês</button>'
         : '<button class="btn sm pri" data-act="pontoFechar"' + (passado ? '' : ' disabled') + '>Fechar mês</button>') + '</div>';
   }
+  /* Ponto do dia, no formato do iFractal: um cartão por funcionário com as batidas do dia escolhido. */
+  function addDiaISO(iso, n) { const t = new Date(iso + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); }
+  function vPontoDia(lista) {
+    const d = estado.diaPD || hojeISO();
+    const q = String(estado.buscaPD || '').trim().toLowerCase();
+    const nomes = lista.filter(f => !q || String(f.nome).toLowerCase().indexOf(q) >= 0);
+    const batidas = fid => estado.marc.filter(m => m.f === fid && m.dia === d).sort((a, b) => String(a.hora).localeCompare(String(b.hora)));
+    const partes = d.split('-');
+    const rotulo = (d === hojeISO() ? 'Hoje, ' : '') + partes[2] + '/' + partes[1] + '/' + partes[0];
+    let h = '<div class="card mb" style="padding:10px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
+      '<button class="btn sm" data-act="pontoDiaNav" data-dir="-1" aria-label="Dia anterior">‹</button>' +
+      '<b style="min-width:150px;text-align:center">' + esc(rotulo) + '</b>' +
+      '<button class="btn sm" data-act="pontoDiaNav" data-dir="1" aria-label="Próximo dia">›</button>' +
+      '<input type="search" data-act="pontoDiaBusca" placeholder="Digite o nome do funcionário" value="' + esc(estado.buscaPD || '') + '" style="flex:1;min-width:180px;padding:6px">' +
+      '</div>';
+    if (!nomes.length) return h + '<p class="muted">Nenhum funcionário encontrado.</p>';
+    h += nomes.map(f => {
+      const ps = batidas(f.id);
+      const chips = ps.length ? ps.map(m => {
+        const ent = m.tipo === 'entrada';
+        return '<span style="border-radius:8px;padding:4px 8px;font-size:13px;font-weight:700;background:' + (ent ? '#e3f3ec' : '#f1f5f9') + ';color:' + (ent ? PRI : '#334155') + '">' + (ent ? 'Entrada ' : 'Saída ') + esc(String(m.hora).slice(0, 5)) + '</span>';
+      }).join(' ') : '<span class="small muted">Sem batidas neste dia</span>';
+      return '<div class="card" style="padding:10px 12px;margin-bottom:8px">' +
+        '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap">' +
+        '<div style="min-width:0"><b>' + esc(f.nome) + '</b><div class="small muted">' + esc(f.funcao || '') + '</div></div></div>' +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' + chips + '</div></div>';
+    }).join('');
+    return h;
+  }
   function vMarcacoes(lista) {
     let h = '';
     if (!lista.length) return h + '<p class="muted">Nenhum funcionário ativo.</p>';
@@ -1203,6 +1233,11 @@
     if (a === 'pontoNav') return navegar(+el.dataset.dir);
     if (a === 'pontoBancoLancar') return lancarBanco(el.dataset.id);
     if (a === 'pontoJornadaTodos') return jornadaTodos();
+    if (a === 'pontoDiaNav') {
+      const nd = addDiaISO(estado.diaPD || hojeISO(), +el.dataset.dir);
+      if (nd.slice(0, 7) !== mesPonto()) { toast('Para outro mês, escolha o mês no topo da página.'); return; }
+      estado.diaPD = nd; if (root.render) root.render(); return;
+    }
     if (a === 'pontoEscolherFunc') { estado.fFunc = el.dataset.id || ''; estado.secFunc = 'espelho'; if (root.render) root.render(); return; }
     if (a === 'pontoSecFunc') { estado.secFunc = el.dataset.sec; if (root.render) root.render(); return; }
     if (a === 'pontoLicencaLancar') return lancarLicencas(el.dataset.id);
@@ -1231,6 +1266,7 @@
     if (t.matches('input[data-act="pontoMes"]')) mudarMes(t.value);
     if (t.matches('select[data-act="pontoFiltroSetor"]')) { estado.fSetor = t.value; estado.fFunc = ''; if (root.render) root.render(); }
     if (t.matches('select[data-act="pontoFiltroFunc"]')) { estado.fFunc = t.value; if (root.render) root.render(); }
+    if (t.matches('input[data-act="pontoDiaBusca"]')) { estado.buscaPD = t.value; if (root.render) root.render(); }
   });
 
   root.PONTO = {
