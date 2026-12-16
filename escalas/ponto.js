@@ -565,7 +565,7 @@
     h += '<div class="row mb" style="gap:6px;flex-wrap:wrap">' + abas.map(([k, t]) => '<button class="btn sm' + (aba === k ? ' pri' : '') + '" data-act="pontoAba" data-aba="' + k + '">' + esc(t) + '</button>').join('') + '</div>';
     if (estado.erro) h += '<div class="alert e"><span class="ic">!</span><div>' + esc(estado.erro) + '</div></div>';
     if (estado.erroAba) h += '<div class="alert e"><span class="ic">!</span><div>' + esc(estado.erroAba) + '</div></div>';
-    if (aba === 'cad') return h + listaCadastro(lista);
+    if (aba === 'cad') return h + '<div class="row mb" style="gap:8px;flex-wrap:wrap"><button class="btn pri sm" data-act="pontoJornadaTodos">Definir jornada de todos</button></div>' + listaCadastro(lista);
     if (aba === 'pres') return h + vPresenca(lista);
     if (aba === 'corr') return h + vCorrecoes();
     if (aba === 'aud') return h + vAuditoria();
@@ -1075,6 +1075,39 @@
     };
   }
 
+  /* Jornada de todos os funcionários ativos de uma vez. Entrada, saída e dois intervalos; cada um recebe a mesma jornada. */
+  function jornadaTodos() {
+    const lista = funcionariosAtivos();
+    const w = abrirModal('<div class="mh">Definir jornada de todos</div><div class="mbd">' +
+      '<p class="small muted">Vale para os ' + lista.length + ' funcionários ativos. Depois você pode ajustar a jornada de cada um na tela do funcionário.</p>' +
+      '<label class="small" style="display:block">Entrada<input id="tEnt" type="time" value="11:00" style="width:100%;margin-top:3px"></label>' +
+      '<label class="small" style="display:block;margin-top:8px">Saída<input id="tSai" type="time" value="20:00" style="width:100%;margin-top:3px"></label>' +
+      '<label class="small" style="display:block;margin-top:8px">Intervalo 1 (minutos, ex.: almoço)<input id="tInt1" type="number" min="0" max="240" value="60" style="width:100%;margin-top:3px"></label>' +
+      '<label class="small" style="display:block;margin-top:8px">Intervalo 2 (minutos, ex.: café)<input id="tInt2" type="number" min="0" max="240" value="20" style="width:100%;margin-top:3px"></label>' +
+      '<p class="small muted" id="tCarga" style="margin-top:8px"></p><div id="tErro" class="small" style="color:#b91c1c;min-height:16px"></div></div>' +
+      '<div class="mf"><button class="btn" data-av="cancelar">Cancelar</button><button class="btn pri" data-av="ok">Salvar para todos</button></div>', true);
+    const calc = () => {
+      const c = hm(w.querySelector('#tSai').value) - hm(w.querySelector('#tEnt').value) - (+w.querySelector('#tInt1').value || 0) - (+w.querySelector('#tInt2').value || 0);
+      w.querySelector('#tCarga').textContent = c > 0 ? 'Carga diária: ' + fmtHM(c) : 'A saída precisa ser depois da entrada, descontados os dois intervalos.';
+    };
+    ['tEnt', 'tSai', 'tInt1', 'tInt2'].forEach(id => { w.querySelector('#' + id).oninput = calc; });
+    calc();
+    w.querySelector('[data-av="cancelar"]').onclick = () => fecharModal(w);
+    w.querySelector('[data-av="ok"]').onclick = async () => {
+      const args = { p_entrada: w.querySelector('#tEnt').value, p_saida: w.querySelector('#tSai').value, p_intervalo1: +w.querySelector('#tInt1').value, p_intervalo2: +w.querySelector('#tInt2').value };
+      let feitos = 0;
+      try {
+        for (const f of lista) {
+          await rpc('ponto_salvar_jornada_v2', Object.assign({ p_funcionario: f.id }, args));
+          feitos++;
+        }
+        fecharModal(w); toast('Jornada salva para ' + feitos + ' funcionário(s).');
+        await carregar(); root.render();
+      } catch (e) {
+        w.querySelector('#tErro').textContent = 'Parou no funcionário ' + (feitos + 1) + ' de ' + lista.length + ': ' + msgErro(e) + ' Os anteriores já foram salvos.';
+      }
+    };
+  }
   function definirPin(id, nome) {
     const w = abrirModal('<div class="mh">PIN de ' + esc(nome) + '</div><div class="mbd"><p class="small muted">8 números. O funcionário usa este PIN para bater o ponto. Anote e entregue em particular.</p>' +
       '<label class="small" style="display:block">Novo PIN<input id="pinNovo" type="password" inputmode="numeric" autocomplete="off" maxlength="4" style="width:100%;margin-top:3px;font-size:20px;letter-spacing:6px"></label>' +
@@ -1138,6 +1171,7 @@
     if (a === 'pontoFiltroPres') { const k = el.dataset.k; estado.filtroPres = estado.filtroPres === k ? 'todos' : k; if (root.render) root.render(); return; }
     if (a === 'pontoNav') return navegar(+el.dataset.dir);
     if (a === 'pontoBancoLancar') return lancarBanco(el.dataset.id);
+    if (a === 'pontoJornadaTodos') return jornadaTodos();
     if (a === 'pontoEscolherFunc') { estado.fFunc = el.dataset.id || ''; estado.secFunc = 'espelho'; if (root.render) root.render(); return; }
     if (a === 'pontoSecFunc') { estado.secFunc = el.dataset.sec; if (root.render) root.render(); return; }
     if (a === 'pontoLicencaLancar') return lancarLicencas(el.dataset.id);
