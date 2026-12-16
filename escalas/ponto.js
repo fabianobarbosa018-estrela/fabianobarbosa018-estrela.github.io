@@ -195,8 +195,16 @@
       '<div class="k-teclado">' + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => '<button class="k-tecla" data-n="' + n + '">' + n + '</button>').join('') +
       '<button class="k-tecla k-sec" data-apagar aria-label="Apagar">⌫</button><button class="k-tecla" data-n="0">0</button>' +
       '<button class="k-tecla k-ok" id="kEntrar" disabled>Entrar</button></div>' +
-      '<p class="k-rod" style="margin-top:14px">Digite seu PIN pessoal de 4 dígitos.</p><p class="k-rod" id="kGeo" style="margin-top:6px"></p></div>');
+      '<p class="k-rod" style="margin-top:14px">Digite seu PIN pessoal de 4 dígitos.</p><p class="k-rod" id="kGeo" style="margin-top:6px"></p>' +
+      '<div id="kAniv" class="k-rod" style="margin-top:22px;font-size:17px"></div></div>');
     iniciarRelogio();
+    rpc('ponto_aniversariantes_mes', {}, true).then(lista => {
+      const el = document.getElementById('kAniv');
+      if (!el || !Array.isArray(lista) || !lista.length) return;
+      const meses = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+      const mes = meses[new Date(Date.now() - 3 * 3600 * 1000).getUTCMonth()];
+      el.innerHTML = '<b>Aniversariantes de ' + mes + '</b><br>' + lista.map(a => esc(a.nome) + ' (dia ' + a.dia + ')').join(' · ');
+    }).catch(() => {});
     areaAtiva().then(a => { const el = document.getElementById('kGeo'); if (el && a) el.textContent = 'Sua localização é pedida somente no momento da batida, para confirmar que você está no hotel.'; });
     const pintar = () => {
       document.getElementById('kPin').innerHTML = Array.from({ length: 4 }, (_, i) => '<span class="k-dot' + (i < pin.length ? ' on' : '') + '"></span>').join('');

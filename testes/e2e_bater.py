@@ -14,6 +14,12 @@ def check(cond, msg):
 
 preparar_banco('e2e')
 ponte = Ponte('e2e')
+# funcionário com aniversário neste mês (fuso de Recife) para checar o aviso de aniversariantes
+from datetime import datetime, timedelta, timezone
+_hoje = datetime.now(timezone(timedelta(hours=-3)))
+_fid, _nome = ponte.sql("select id, split_part(dados->>'nome', ' ', 1) from esc_docs where colecao='funcionarios' order by id limit 1")[0]
+ponte.sql("update esc_docs set dados = jsonb_set(dados, '{nascimento}', to_jsonb(%s::text)) where id = %s",
+          (_hoje.replace(year=1990, day=min(_hoje.day, 28)).strftime('%Y-%m-%d'), _fid))
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
     P = b.new_context(viewport={'width': 800, 'height': 1280}, is_mobile=True, has_touch=True).new_page()
@@ -23,6 +29,10 @@ with sync_playwright() as p:
     txt = P.inner_text('body')
     check(P.locator('.k-teclado').count() == 1, 'abre direto no teclado do PIN')
     check(P.locator('#nav').count() == 0 and 'Painel' not in txt and 'Escala' not in txt, 'não mostra nada do sistema de gestão')
+    P.wait_for_timeout(1500)
+    aniv = P.inner_text('#kAniv') if P.locator('#kAniv').count() else ''
+    check(_nome in aniv and 'Aniversariantes' in aniv, 'aviso de aniversariantes do mês aparece na tela (%s)' % _nome)
+    check('(dia' in aniv and '1990' not in aniv, 'aviso mostra só nome e dia, sem ano de nascimento')
     for d in '9999':
         P.locator('[data-n="%s"]' % d).click()
     P.wait_for_timeout(2500)
