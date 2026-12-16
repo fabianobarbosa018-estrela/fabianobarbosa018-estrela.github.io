@@ -635,7 +635,10 @@
       const trabalhou = ms.length > 0;
       const tl = !trabalhou && lanc ? lanc[dt] : null;
       let sit;
-      if (trabalhou) sit = fer ? 'Feriado trabalhado' : tp === 'folga' ? 'Trabalhou (folga)' : 'Trabalhado';
+      /* feriado trabalhado sem folga compensatória (FOLGA FERIADO ou COMPENSADO lançada) é pago em dobro; as horas não duplicam no banco */
+      const compensado = !!(lanc && lanc[dt] && /FOLGA FERIADO|COMPENSADO/i.test(lanc[dt]));
+      const dobro = trabalhou && fer && !compensado ? min : 0;
+      if (trabalhou) sit = fer ? (dobro ? 'Feriado trabalhado · pagar em dobro' : 'Feriado trabalhado · compensado') : tp === 'folga' ? 'Trabalhou (folga)' : 'Trabalhado';
       else if (fer) sit = 'Feriado · ' + fer;
       else if (tl) sit = nomeJustificativa(tl);
       else if (tp === 'trab' || tp === 'semvt') sit = !passou ? (dt === hoje ? 'Hoje' : 'Escalado') : (jor ? 'Falta' : 'Sem jornada cadastrada');
@@ -648,14 +651,14 @@
       const saldo = conta ? min - carga : 0;
       const atraso = jor && passou && ms.length && ms[0].tipo === 'entrada' && (tp === 'trab' || tp === 'semvt') && !fer ? Math.max(0, hm(ms[0].hora) - hm(jor.entrada)) : 0;
       dias.push({ dt, jorTxt: jor ? jor.entrada + '–' + jor.saida : '—', atraso, ds: DIAS_SEM[new Date(dt + 'T12:00:00').getDay()], tp, sit, ms, min, trabalhou, carga, passou,
-        incompleto: ms.length % 2 === 1, extra: conta && saldo > 0 ? saldo : 0, falta: conta && saldo < 0 ? -saldo : 0 });
+        incompleto: ms.length % 2 === 1, extra: conta && saldo > 0 ? saldo : 0, falta: conta && saldo < 0 ? -saldo : 0, dobro });
     }
     return dias;
   }
   function totaisEspelho(dias) {
     const soma = k => dias.reduce((a, d) => a + (d[k] || 0), 0);
     return {
-      trab: soma('min'), extra: soma('extra'), falta: soma('falta'), atraso: soma('atraso'),
+      trab: soma('min'), extra: soma('extra'), falta: soma('falta'), atraso: soma('atraso'), dobro: soma('dobro'),
       dias: dias.filter(d => d.trabalhou).length,
       folgas: dias.filter(d => d.tp === 'folga' && d.passou).length,
       faltas: dias.filter(d => d.sit === 'Falta').length,
@@ -719,6 +722,7 @@
     const pend = [];
     if (incompletos) pend.push(incompletos + ' batida(s) incompleta(s)');
     if (faltasI) pend.push(faltasI + ' falta(s) sem justificativa');
+    if (t.dobro) pend.push('Feriado trabalhado a pagar em dobro: ' + fmtHM(t.dobro));
     return '<div class="card mb" style="margin-top:10px;padding:12px;border:1px solid ' + BORDA + '"><b>Resumo mensal de jornada</b>' +
       '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px">' +
       tile('Saldo do mês', sinal(saldo), saldo >= 0 ? verde : vermelho, saldo >= 0 ? '#e3f3ec' : '#fdecec') +
