@@ -562,14 +562,43 @@
       '<div style="flex:1;min-width:200px"><div class="small muted">Tela de bater ponto (tablet ou celular do hotel)</div><div style="font-weight:700;word-break:break-all">' + esc(link) + '</div></div>' +
       '<button class="btn" data-act="pontoCopiarLink" data-link="' + esc(link) + '">Copiar link</button>' +
       '<label class="small" style="display:flex;gap:6px;align-items:center">Mês <input type="month" data-act="pontoMes" value="' + esc(mesPonto()) + '" style="padding:6px"></label></div></div>';
-    h += '<div class="row mb" style="gap:6px;flex-wrap:wrap">' + abas.map(([k, t]) => '<button class="btn sm' + (aba === k ? ' pri' : '') + '" data-act="pontoAba" data-aba="' + k + '">' + esc(t) + '</button>').join('') + '</div>';
-    if (estado.erro) h += '<div class="alert e"><span class="ic">!</span><div>' + esc(estado.erro) + '</div></div>';
-    if (estado.erroAba) h += '<div class="alert e"><span class="ic">!</span><div>' + esc(estado.erroAba) + '</div></div>';
-    if (aba === 'cad') return h + '<div class="row mb" style="gap:8px;flex-wrap:wrap"><button class="btn pri sm" data-act="pontoJornadaTodos">Definir jornada de todos</button></div>' + listaCadastro(lista);
-    if (aba === 'pres') return h + vPresenca(lista);
-    if (aba === 'corr') return h + vCorrecoes();
-    if (aba === 'aud') return h + vAuditoria();
-    return h + vMarcacoes(lista);
+    garantirEstiloPonto();
+    const navItem = (k, t) => '<button class="pnav-item' + (aba === k ? ' on' : '') + '" data-act="pontoAba" data-aba="' + k + '">' + esc(t) + '</button>';
+    const nav = '<nav class="ponto-nav" aria-label="Menu do ponto">' +
+      '<div class="pnav-grp">Operação</div>' + navItem('marc', 'Marcações do mês') + navItem('pres', 'Presença agora') + navItem('corr', 'Correções' + (pendentes ? ' (' + pendentes + ')' : '')) + navItem('aud', 'Auditoria') +
+      '<div class="pnav-grp">Cadastro</div>' + navItem('cad', 'Cadastro') +
+      '<div class="pnav-grp">Relatórios</div>' +
+      '<button class="pnav-item" data-act="pontoXlsx">Exportar planilha (Excel)</button>' +
+      '<button class="pnav-item" data-act="pontoCsv">Exportar para Excel (CSV)</button>' +
+      '<button class="pnav-item" data-act="pontoImprimir">Imprimir / salvar PDF</button>' +
+      '</nav>';
+    let cont = '';
+    if (estado.erro) cont += '<div class="alert e"><span class="ic">!</span><div>' + esc(estado.erro) + '</div></div>';
+    if (estado.erroAba) cont += '<div class="alert e"><span class="ic">!</span><div>' + esc(estado.erroAba) + '</div></div>';
+    if (aba === 'cad') cont += '<div class="row mb" style="gap:8px;flex-wrap:wrap"><button class="btn pri sm" data-act="pontoJornadaTodos">Definir jornada de todos</button></div>' + listaCadastro(lista);
+    else if (aba === 'pres') cont += vPresenca(lista);
+    else if (aba === 'corr') cont += vCorrecoes();
+    else if (aba === 'aud') cont += vAuditoria();
+    else cont += vMarcacoes(lista);
+    return h + '<div class="ponto-layout">' + nav + '<div class="ponto-main">' + cont + '</div></div>';
+  }
+  /* estilo do menu lateral do ponto: uma vez só. Em tela larga, menu à esquerda; no celular, botões em linhas. */
+  function garantirEstiloPonto() {
+    try {
+      if (document.getElementById('pontoNavCss')) return;
+      const st = document.createElement('style');
+      st.id = 'pontoNavCss';
+      st.textContent = '.ponto-layout{display:flex;flex-direction:column;gap:14px}' +
+        '.ponto-nav{display:flex;flex-wrap:wrap;gap:6px;align-items:center}' +
+        '.pnav-grp{width:100%;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:#64748b;margin-top:6px}' +
+        '.pnav-item{border:1px solid #d1d5db;background:#fff;border-radius:8px;padding:8px 12px;font-weight:600;font-size:14px;cursor:pointer;color:#0f172a}' +
+        '.pnav-item.on{background:' + PRI + ';color:#fff;border-color:' + PRI + '}' +
+        '.ponto-main{min-width:0}' +
+        '@media (min-width:900px){.ponto-layout{flex-direction:row;align-items:flex-start}' +
+        '.ponto-nav{flex-direction:column;align-items:stretch;flex-wrap:nowrap;width:230px;flex:0 0 230px;position:sticky;top:12px}' +
+        '.pnav-item{text-align:left}.ponto-main{flex:1}}';
+      document.head.appendChild(st);
+    } catch (e) {}
   }
   /* ---------- espelho mensal no formato iFPonto: mesma tabela para o administrador e para o funcionário ---------- */
   const SIT_TIPO = { trab: 'Trabalhado', semvt: 'Trabalhado', folga: 'Folga', ferias: 'Férias', falta: 'Falta', faltaJ: 'Falta justificada', atestado: 'Atestado', afast: 'Afastamento', suspensao: 'Suspensão', semEscala: 'Sem escala' };
@@ -888,8 +917,7 @@
         : '<button class="btn sm pri" data-act="pontoFechar"' + (passado ? '' : ' disabled') + '>Fechar mês</button>') + '</div>';
   }
   function vMarcacoes(lista) {
-    let h = '<div class="row mb" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="pontoXlsx">Exportar planilha (Excel)</button><button class="btn sm" data-act="pontoCsv">Exportar para Excel (CSV)</button>' +
-      '<button class="btn sm" data-act="pontoImprimir">Imprimir / salvar PDF</button></div>';
+    let h = '';
     if (!lista.length) return h + '<p class="muted">Nenhum funcionário ativo.</p>';
     h += barraFechamento();
     /* filtros: setor e funcionário. Com um funcionário escolhido, ‹ › passam para o anterior e o próximo da lista. */
