@@ -557,7 +557,8 @@
     const link = location.origin + location.pathname + '#bater';
     const pendentes = estado.corr ? estado.corr.filter(c => c.status === 'pendente').length : 0;
     const abas = [['marc', 'Marcações do mês'], ['pres', 'Presença agora'], ['corr', 'Correções' + (pendentes ? ' (' + pendentes + ')' : '')], ['aud', 'Auditoria'], ['cad', 'Cadastro']];
-    let h = '<div class="row mb"><div><h1>Ponto</h1></div></div>';
+    let h = '<div class="row mb" style="align-items:center;flex-wrap:wrap;gap:8px"><div><h1>Ponto</h1></div>' +
+      '<button class="btn' + (aba === 'crachas' ? '' : ' sec') + '" data-act="pontoAba" data-aba="crachas" style="font-weight:700">🪪 Crachás e PIN</button></div>';
     h += '<div class="card mb" style="padding:12px"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
       '<div style="flex:1;min-width:200px;font-weight:700;word-break:break-all;font-size:13px">' + esc(link) + '</div>' +
       '<button class="btn" data-act="pontoCopiarLink" data-link="' + esc(link) + '">Copiar link</button>' +
