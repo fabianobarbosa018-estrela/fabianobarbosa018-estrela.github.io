@@ -565,12 +565,14 @@
     garantirEstiloPonto();
     const navItem = (k, t) => '<button class="pnav-item' + (aba === k ? ' on' : '') + '" data-act="pontoAba" data-aba="' + k + '">' + esc(t) + '</button>';
     const nav = '<nav class="ponto-nav" aria-label="Menu do ponto">' +
-      '<div class="pnav-grp">Operação</div>' + navItem('marc', 'Marcações do mês') + navItem('pres', 'Presença agora') + navItem('corr', 'Correções' + (pendentes ? ' (' + pendentes + ')' : '')) + navItem('aud', 'Auditoria') +
-      '<div class="pnav-grp">Cadastro</div>' + navItem('cad', 'Cadastro') +
-      '<div class="pnav-grp">Relatórios</div>' +
+      '<div class="pnav-cat">Frequência</div>' +
+      '<div class="pnav-grp">Operação</div>' + navItem('marc', 'Espelho do mês') + navItem('pres', 'Presença agora') + navItem('corr', 'Correções' + (pendentes ? ' (' + pendentes + ')' : '')) +
+      '<div class="pnav-grp">Relatório</div>' + navItem('aud', 'Auditoria') +
       '<button class="pnav-item" data-act="pontoXlsx">Exportar planilha (Excel)</button>' +
       '<button class="pnav-item" data-act="pontoCsv">Exportar para Excel (CSV)</button>' +
       '<button class="pnav-item" data-act="pontoImprimir">Imprimir / salvar PDF</button>' +
+      '<div class="pnav-cat">Pessoa</div>' +
+      '<div class="pnav-grp">Cadastro</div>' + navItem('cad', 'Funcionários e jornadas') +
       '</nav>';
     let cont = '';
     if (estado.erro) cont += '<div class="alert e"><span class="ic">!</span><div>' + esc(estado.erro) + '</div></div>';
@@ -590,12 +592,13 @@
       st.id = 'pontoNavCss';
       st.textContent = '.ponto-layout{display:flex;flex-direction:column;gap:10px}' +
         '.ponto-nav{display:flex;flex-wrap:nowrap;gap:6px;align-items:center;overflow-x:auto;padding-bottom:4px;-webkit-overflow-scrolling:touch}' +
-        '.pnav-grp{flex:0 0 auto;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:#64748b;padding:0 4px 0 8px;white-space:nowrap}' +
-        '.pnav-item{flex:0 0 auto;white-space:nowrap;border:1px solid #d1d5db;background:#fff;border-radius:8px;padding:8px 12px;font-weight:600;font-size:14px;cursor:pointer;color:#0f172a}' +
-        '.pnav-item.on{background:' + PRI + ';color:#fff;border-color:' + PRI + '}' +
+        '.pnav-cat{flex:0 0 auto;font-size:15px;font-weight:700;color:#64748b;padding:4px 8px;white-space:nowrap}' +
+        '.pnav-grp{flex:0 0 auto;font-size:13px;font-weight:700;color:' + PRI + ';padding:6px 8px 2px;white-space:nowrap}' +
+        '.pnav-item{flex:0 0 auto;white-space:nowrap;border:0;border-radius:0;background:transparent;padding:8px 12px;font-weight:500;font-size:14px;cursor:pointer;color:#0f172a;border-bottom:1px solid #e5e7eb}' +
+        '.pnav-item.on{color:' + PRI + ';font-weight:700;background:#eaf2f4}' +
         '.ponto-main{min-width:0}' +
         '@media (min-width:900px){.ponto-layout{flex-direction:row;align-items:flex-start}' +
-        '.ponto-nav{flex-direction:column;align-items:stretch;flex-wrap:nowrap;width:230px;flex:0 0 230px;position:sticky;top:12px}' +
+        '.ponto-nav{flex-direction:column;align-items:stretch;flex-wrap:nowrap;width:240px;flex:0 0 240px;position:sticky;top:12px;overflow-x:visible;border-right:1px solid #e5e7eb;padding-right:8px}' +
         '.pnav-item{text-align:left}.ponto-main{flex:1}}';
       document.head.appendChild(st);
     } catch (e) {}
