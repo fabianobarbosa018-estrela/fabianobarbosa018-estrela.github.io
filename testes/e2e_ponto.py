@@ -173,7 +173,23 @@ def rodar(modo):
 
         # Filtro por funcionário e navegação ‹ › entre funcionários
         A.select_option('select[data-act="pontoFiltroFunc"]', fid); A.wait_for_timeout(600)
-        check(A.locator('#pontoEspelho table').count() == 1 and A.locator('button[data-act="pontoNav"]').count() == 2, modo + ': filtro de funcionário mostra só um espelho, com ‹ e ›')
+        check(A.locator('#pontoEspelho > div.card').count() == 1 and A.locator('button[data-act="pontoNav"]').count() == 2, modo + ': filtro de funcionário mostra só um espelho, com ‹ e ›')
+
+        # Banco de horas: lançar crédito de 1h30 pelo espelho e ver o saldo
+        A.locator('button[data-act="pontoBancoLancar"]').first.click(); A.wait_for_timeout(500)
+        A.fill('#bHoras', '01:30'); A.fill('#bMotivo', 'Extras do fechamento de teste')
+        A.locator('#modals .mbg').last.locator('[data-av="ok"]').click(); A.wait_for_timeout(900)
+        corpo = A.inner_text('body')
+        check('Lançado no banco de horas.' in corpo and 'Saldo atual' in corpo and '+1h30min' in corpo, modo + ': lançamento no banco aparece com o saldo')
+        A.locator('button[data-act="pontoBancoLancar"]').first.click(); A.wait_for_timeout(500)
+        A.select_option('#bTipo', 'compensacao'); A.fill('#bHoras', '00:30'); A.fill('#bMotivo', 'Folga compensada pelo banco')
+        A.locator('#modals .mbg').last.locator('[data-av="ok"]').click(); A.wait_for_timeout(900)
+        check('+1h00min' in A.inner_text('body'), modo + ': compensação desconta do saldo do banco')
+        A.locator('button[data-act="pontoBancoLancar"]').first.click(); A.wait_for_timeout(500)
+        A.fill('#bHoras', '01:00'); A.fill('#bMotivo', 'curto')
+        A.locator('#modals .mbg').last.locator('[data-av="ok"]').click(); A.wait_for_timeout(600)
+        check('pelo menos 10 letras' in A.inner_text('#modals .mbg:last-child'), modo + ': motivo curto é recusado no banco')
+        A.locator('#modals .mbg').last.locator('[data-av="cancelar"]').click(); A.wait_for_timeout(300)
         check('Resumo mensal de jornada' in A.inner_text('body') and 'Saldo do mês' in A.inner_text('body'), modo + ': espelho traz o resumo mensal de jornada')
         A.select_option('select[data-act="pontoFiltroFunc"]', ''); A.wait_for_timeout(600)
         check('Banco de horas' in A.inner_text('body'), modo + ': resumo mostra o banco de horas do mês')

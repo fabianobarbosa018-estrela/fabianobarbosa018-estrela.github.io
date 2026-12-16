@@ -35,12 +35,17 @@
     MES_INVALIDO: 'Escolha um mês válido.',
     TIPO_INVALIDO: 'Escolha o tipo de pedido.',
     PERIODO_INVALIDO: 'O período precisa começar antes do fim e ter no máximo 31 dias.',
+    MOTIVO_CURTO: 'Escreva o motivo com pelo menos 10 letras.',
+    MINUTOS_INVALIDOS: 'Informe um tempo válido (ex.: 01:30), maior que zero.',
+    FUNCIONARIO_INVALIDO: 'Funcionário não encontrado.',
+    DIA_INVALIDO: 'Informe uma data válida.',
+    DIA_FORA_DO_PRAZO: 'A data não pode ser futura nem ter mais de 5 anos.',
     JUSTIFICATIVA_CURTA_ADM: 'Escreva a justificativa com pelo menos 10 letras.',
   };
   const msgErro = e => MSG[e && (e.code || e.message)] || ('Algo deu errado: ' + ((e && (e.message || e.code)) || 'tente de novo') + '.');
   const hashBater = () => (location.hash || '').replace('#', '') === 'bater';
   const estado = { mes: null, marc: [], pins: [], carregando: false, erro: null, corr: null, aud: null, snap: null, jornadas: {}, erroAba: null, timerPres: null,
-    fech: null, just: null, filtroPres: 'todos', fFunc: '', fSetor: '' };
+    fech: null, just: null, filtroPres: 'todos', fFunc: '', fSetor: '', banco: {} };
 
   function rpc(fn, args, semToken) {
     /* batida, pedido, decisão ou fechamento mudou: o vale-transporte precisa reler o ponto */
@@ -651,6 +656,7 @@
      Compensações, descontos e saldo anterior dependem do banco de horas: aparecem como "—" até essa parte existir. */
   function resumoMes(dias, fid) {
     const t = totaisEspelho(dias);
+    const bnc = fid ? estado.banco[fid] : null;
     const mes = dias.length ? dias[0].dt.slice(0, 7) : '';
     const just = {};
     (estado.just || []).forEach(j => {
@@ -687,19 +693,82 @@
       tile('Atrasos', String(atrasos), atrasos ? amarelo : cinza, atrasos ? '#fdf3dc' : '#f1f5f7') +
       tile('Feriados trabalhados', String(feriadosTrab), cinza, '#f1f5f7') +
       tile('Dias de afastamento', String(afast), cinza, '#f1f5f7') +
-      tile('Horas compensadas', '—', azul, '#e0ecff') +
-      tile('Horas descontadas', '—', cinza, '#f1f5f7') +
+      tile('Horas compensadas', bnc ? fmtHM(bnc.totais.compensacao) : '…', azul, '#e0ecff') +
+      tile('Horas descontadas', bnc ? fmtHM(bnc.totais.desconto) : '…', cinza, '#f1f5f7') +
+      tile('Horas pagas', bnc ? fmtHM(bnc.totais.pagamento) : '…', cinza, '#f1f5f7') +
+      tile('Saldo do banco', bnc ? sinal(bnc.saldo_minutos) : '…', bnc && bnc.saldo_minutos < 0 ? vermelho : verde, bnc && bnc.saldo_minutos < 0 ? '#fdecec' : '#e3f3ec') +
       tile('Saldo do mês anterior', '—', cinza, '#f1f5f7') +
-      tile('Saldo acumulado', '—', cinza, '#f1f5f7') +
       '</div>' + (pend.length ? '<div class="small" style="margin-top:8px;color:' + amarelo + '">Pendências: ' + pend.join(' · ') + '</div>' : '') +
-      '<div class="small muted" style="margin-top:6px">Compensações, descontos e saldos anteriores aparecem quando o banco de horas estiver ativo.</div></div>';
+      '<div class="small muted" style="margin-top:6px">Saldo do banco = créditos menos compensações, pagamentos e descontos lançados. O saldo do mês anterior ainda não é calculado a partir do histórico de batidas.</div></div>';
   }
   function espelhoFuncionario(dias, extra, fid) {
     const t = totaisEspelho(dias);
     const chip = (x, c) => '<span style="background:#f3f4f6;color:' + (c || '#374151') + ';border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600">' + x + '</span>';
     return (extra || '') + '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">' +
       chip(t.dias + (t.dias === 1 ? ' dia trabalhado' : ' dias trabalhados')) + chip('Trabalhado ' + fmtHM(t.trab)) +
-      chip('Atrasos ' + fmtHM(t.atraso)) + chip('Extras +' + fmtHM(t.extra), PRI) + chip('Faltantes -' + fmtHM(t.falta), '#b91c1c') + '</div>' + tabelaEspelho(dias) + resumoMes(dias, fid);
+      chip('Atrasos ' + fmtHM(t.atraso)) + chip('Extras +' + fmtHM(t.extra), PRI) + chip('Faltantes -' + fmtHM(t.falta), '#b91c1c') + '</div>' + tabelaEspelho(dias) + resumoMes(dias, fid) + bancoBloco(fid);
+  }
+  /* Banco de horas: lista e saldo do funcionário; carrega sob demanda e redesenha ao chegar. */
+  function bancoDe(fid) {
+    if (!fid) return null;
+    if (estado.banco[fid]) return estado.banco[fid];
+    if (!estado.banco['_carregando_' + fid]) {
+      estado.banco['_carregando_' + fid] = true;
+      rpc('ponto_listar_banco', { p_funcionario: fid }).then(r => {
+        estado.banco[fid] = r || { saldo_minutos: 0, totais: { credito: 0, compensacao: 0, pagamento: 0, desconto: 0 }, lancamentos: [] };
+        delete estado.banco['_carregando_' + fid];
+        if (root.render) root.render();
+      }).catch(() => { delete estado.banco['_carregando_' + fid]; });
+    }
+    return null;
+  }
+  const sinalBanco = v => (v >= 0 ? '+' : '-') + fmtHM(Math.abs(v));
+  const TIPO_BANCO = { credito: 'Crédito', compensacao: 'Compensação', pagamento: 'Pagamento', desconto: 'Desconto' };
+  function bancoBloco(fid) {
+    const b = bancoDe(fid);
+    const cab = '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px"><b style="flex:1">Banco de horas</b>' +
+      '<button class="btn sm pri" data-act="pontoBancoLancar" data-id="' + esc(fid) + '">Lançar no banco</button></div>';
+    if (!b) return '<div class="card mb" style="margin-top:10px;padding:12px;border:1px solid ' + BORDA + '">' + cab + '<p class="small muted">Carregando banco de horas…</p></div>';
+    const lista = (b.lancamentos || []).slice(0, 10);
+    const linhas = lista.length ? lista.map(x => '<tr><td style="padding:4px 8px">' + esc(x.dia.split('-').reverse().join('/')) + '</td><td style="padding:4px 8px">' + esc(TIPO_BANCO[x.tipo] || x.tipo) + '</td>' +
+      '<td style="padding:4px 8px;text-align:right">' + (x.tipo === 'credito' ? '+' : '-') + fmtHM(x.minutos) + '</td><td style="padding:4px 8px">' + esc(x.motivo) + '</td>' +
+      '<td style="padding:4px 8px" class="small muted">' + esc(x.lancado_por) + ' · ' + esc(x.lancado_em) + '</td></tr>').join('')
+      : '<tr><td colspan="5" class="muted" style="padding:8px">Nenhum lançamento.</td></tr>';
+    return '<div class="card mb" style="margin-top:10px;padding:12px;border:1px solid ' + BORDA + '">' + cab +
+      '<div class="small muted" style="margin-top:4px">Saldo atual: <b style="color:' + (b.saldo_minutos < 0 ? '#b91c1c' : PRI) + '">' + sinalBanco(b.saldo_minutos) + '</b> · crédito ' + fmtHM(b.totais.credito) +
+      ' · compensado ' + fmtHM(b.totais.compensacao) + ' · pago ' + fmtHM(b.totais.pagamento) + ' · descontado ' + fmtHM(b.totais.desconto) + '</div>' +
+      '<div style="overflow-x:auto;margin-top:8px"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="text-align:left;color:#6b7280">' +
+      '<th style="padding:4px 8px">Data</th><th style="padding:4px 8px">Tipo</th><th style="padding:4px 8px;text-align:right">Horas</th><th style="padding:4px 8px">Motivo</th><th style="padding:4px 8px">Lançado por</th></tr></thead>' +
+      '<tbody>' + linhas + '</tbody></table></div></div>';
+  }
+  /* Lançar no banco: só administrador. Não apaga nada; correção é outro lançamento. Não altera marcações. */
+  function lancarBanco(fid) {
+    const f = funcionariosAtivos().find(x => x.id === fid);
+    const hoje = hojeISO();
+    const w = abrirModal('<div class="mh">Lançar no banco de horas</div><div class="mbd">' +
+      '<p class="small muted">' + esc(f ? f.nome : '') + '. Lançamento não é apagado: para corrigir, faça outro lançamento com o motivo.</p>' +
+      '<label class="small" style="display:block">Tipo<select id="bTipo" style="width:100%;margin-top:3px"><option value="credito">Crédito: horas extras que entram no banco</option>' +
+      '<option value="compensacao">Compensação: folga paga com horas do banco</option><option value="pagamento">Pagamento: horas do banco pagas</option>' +
+      '<option value="desconto">Desconto: horas devidas descontadas do banco</option></select></label>' +
+      '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><label class="small" style="flex:1;min-width:140px">Data<input id="bDia" type="date" max="' + hoje + '" value="' + hoje + '" style="width:100%;margin-top:3px"></label>' +
+      '<label class="small" style="flex:1;min-width:120px">Horas (HH:MM)<input id="bHoras" placeholder="01:30" style="width:100%;margin-top:3px"></label></div>' +
+      '<label class="small" style="display:block;margin-top:8px">Motivo<textarea id="bMotivo" rows="2" style="width:100%;margin-top:3px"></textarea></label>' +
+      '<div id="bErro" class="small" style="color:#b91c1c;min-height:16px;margin-top:6px"></div></div>' +
+      '<div class="mf"><button class="btn" data-av="cancelar">Cancelar</button><button class="btn pri" data-av="ok">Lançar</button></div>');
+    w.querySelector('[data-av="cancelar"]').onclick = () => fecharModal(w);
+    w.querySelector('[data-av="ok"]').onclick = async () => {
+      const m = /^(\d{1,4}):([0-5]\d)$/.exec(w.querySelector('#bHoras').value.trim());
+      if (!m) { w.querySelector('#bErro').textContent = 'Informe as horas no formato HH:MM.'; return; }
+      const minutos = (+m[1]) * 60 + (+m[2]);
+      try {
+        const r = await rpc('ponto_lancar_banco', { p_funcionario: fid, p_tipo: w.querySelector('#bTipo').value, p_dia: w.querySelector('#bDia').value, p_minutos: minutos, p_motivo: w.querySelector('#bMotivo').value || '' });
+        if (r && r.ok === false) { w.querySelector('#bErro').textContent = MSG[r.erro] || 'Não foi possível lançar.'; return; }
+        fecharModal(w); toast('Lançado no banco de horas.');
+        delete estado.banco[fid];
+        if (root.render) root.render();
+      } catch (e) { w.querySelector('#bErro').textContent = msgErro(e); }
+    };
+    setTimeout(() => { const i = w.querySelector('#bHoras'); if (i) i.focus(); }, 50);
   }
   /* Fechamento do mês: fechar só meses encerrados; reabrir exige justificativa. Não altera marcações. */
   function barraFechamento() {
@@ -946,6 +1015,7 @@
     if (a === 'pontoDefinir') return definirPin(el.dataset.id, el.dataset.nome);
     if (a === 'pontoFiltroPres') { const k = el.dataset.k; estado.filtroPres = estado.filtroPres === k ? 'todos' : k; if (root.render) root.render(); return; }
     if (a === 'pontoNav') return navegar(+el.dataset.dir);
+    if (a === 'pontoBancoLancar') return lancarBanco(el.dataset.id);
     if (a === 'pontoFechar') return fecharMes();
     if (a === 'pontoReabrir') return reabrirMes();
     if (a === 'pontoJornada') return abrirJornada(el.dataset.id, el.dataset.nome);
