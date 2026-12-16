@@ -5636,7 +5636,8 @@ function irRota() {
   document.getElementById('side').classList.remove('open'); document.getElementById('shade').classList.remove('on');
   render(); window.scrollTo(0, 0);
 }
-window.addEventListener('hashchange', irRota);
+// a tela de bater ponto (#bater) não é rota do administrador: se o link for aberto numa aba já carregada, recarrega para o início público abri-la
+window.addEventListener('hashchange', () => { if ((location.hash || '').replace('#', '') === 'bater') location.reload(); else irRota(); });
 /* =====================================================================
    USUÁRIOS E PERMISSÕES (só o administrador)
    ===================================================================== */
