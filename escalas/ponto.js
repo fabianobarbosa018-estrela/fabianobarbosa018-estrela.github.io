@@ -131,6 +131,62 @@
   async function publico() { telaInicial(); }
 
   /* Teclado: digite o PIN pessoal (4 dígitos). Ao completar 4, identifica sozinho. PINs antigos (5 a 8) usam o botão Entrar. */
+  /* ---------- localização nas batidas ----------
+     A posição é pedida só no momento da batida e só quando a área estiver ativa.
+     Nada bloqueia o registro: fora da área, sem localização ou com sinal suspeito, a batida vai para conferência. */
+  let geoCache = { ativo: null, em: 0 };
+  async function areaAtiva() {
+    if (geoCache.ativo !== null && Date.now() - geoCache.em < 60000) return geoCache.ativo;
+    try { geoCache = { ativo: !!(await rpc('ponto_geo_ativo', {}, true)), em: Date.now() }; }
+    catch (e) { geoCache = { ativo: false, em: Date.now() }; }
+    return geoCache.ativo;
+  }
+  function obterPosicao() {
+    return new Promise(res => {
+      if (!navigator.geolocation) return res({ erro: 'SEM_GPS' });
+      navigator.geolocation.getCurrentPosition(
+        p => res({ lat: p.coords.latitude, lng: p.coords.longitude, precisao: p.coords.accuracy, posicao_em: new Date(p.timestamp).toISOString() }),
+        e => res({ erro: e.code === 1 ? 'NEGADO' : (e.code === 3 ? 'TEMPO' : 'INDISPONIVEL') }),
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+    });
+  }
+  /* { semArea: true } quando a área está desativada; { pos } com a posição; ou { erro } */
+  async function localizar() {
+    if (!(await areaAtiva())) return { semArea: true };
+    const p = await obterPosicao();
+    return p.erro ? { erro: p.erro } : { pos: p };
+  }
+  const MOTIVO_GEO = {
+    NEGADO: 'O navegador não tem permissão para usar a sua localização neste aparelho.',
+    TEMPO: 'Não conseguimos a sua localização a tempo. Vá para um lugar aberto e tente de novo.',
+    INDISPONIVEL: 'Não conseguimos a sua localização agora.',
+    SEM_GPS: 'Este aparelho não informa a localização.'
+  };
+  function telaLocal(motivo, tentar, semLocal) {
+    parar();
+    montarPublico('<div class="k-wrap">' + cabecalho() +
+      '<div class="k-aviso" style="text-align:center;margin-top:10px"><b>Localização indisponível</b>' +
+      '<p class="k-rod">' + esc(MOTIVO_GEO[motivo] || MOTIVO_GEO.INDISPONIVEL) + '</p>' +
+      '<p class="k-rod">Você pode tentar de novo ou registrar sem localização. Nesse caso a administração confere a sua marcação. O registro não é recusado.</p></div>' +
+      '<button class="k-tecla k-ok" id="kTentarGeo" style="min-height:60px;font-size:18px;margin-top:10px;width:100%;max-width:340px">Tentar de novo</button>' +
+      '<button class="k-sair" id="kSemGeo" style="margin-top:8px">Registrar sem localização</button>' +
+      '<button class="k-sair" id="kVoltarGeo" style="margin-top:8px">Voltar</button></div>');
+    iniciarRelogio();
+    document.getElementById('kTentarGeo').onclick = tentar;
+    document.getElementById('kSemGeo').onclick = semLocal;
+    document.getElementById('kVoltarGeo').onclick = () => telaInicial();
+  }
+  /* Se o banco ainda não tiver a função de geolocalização, a batida segue pelo registro comum (nada fica bloqueado). */
+  async function enviarBatida(pin, rot, pos) {
+    const args = { p_pin: pin, p_rotulo: rot };
+    if (pos) Object.assign(args, { p_lat: pos.lat, p_lng: pos.lng, p_precisao: pos.precisao, p_posicao_em: pos.posicao_em });
+    try { return await rpc('ponto_registrar_geo', args, true); }
+    catch (e) {
+      if (/Could not find the function|PGRST202/.test(String((e && e.message) || '') + ' ' + String((e && e.code) || ''))) return rpc('ponto_registrar', { p_pin: pin, p_rotulo: rot }, true);
+      throw e;
+    }
+  }
+
   function telaInicial(aviso) {
     parar();
     let pin = '', ocupado = false;
@@ -139,8 +195,9 @@
       '<div class="k-teclado">' + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => '<button class="k-tecla" data-n="' + n + '">' + n + '</button>').join('') +
       '<button class="k-tecla k-sec" data-apagar aria-label="Apagar">⌫</button><button class="k-tecla" data-n="0">0</button>' +
       '<button class="k-tecla k-ok" id="kEntrar" disabled>Entrar</button></div>' +
-      '<p class="k-rod" style="margin-top:14px">Digite seu PIN pessoal de 4 dígitos.</p></div>');
+      '<p class="k-rod" style="margin-top:14px">Digite seu PIN pessoal de 4 dígitos.</p><p class="k-rod" id="kGeo" style="margin-top:6px"></p></div>');
     iniciarRelogio();
+    areaAtiva().then(a => { const el = document.getElementById('kGeo'); if (el && a) el.textContent = 'Sua localização é pedida somente no momento da batida, para confirmar que você está no hotel.'; });
     const pintar = () => {
       document.getElementById('kPin').innerHTML = Array.from({ length: 4 }, (_, i) => '<span class="k-dot' + (i < pin.length ? ' on' : '') + '"></span>').join('');
       document.getElementById('kEntrar').disabled = ocupado || pin.length < 4;
@@ -190,21 +247,29 @@
     document.querySelector('.k-wrap').addEventListener('pointerdown', reiniciarOcioso);
     document.getElementById('kSair').onclick = () => telaInicial();
     document.getElementById('kCorrigir').onclick = () => telaCorrecao(dados, pin);
-    const aviso = t => { const el = document.getElementById('kAviso'); if (el) el.textContent = t || ''; };
-    document.querySelectorAll('[data-rot]').forEach(b => b.onclick = async () => {
+    const aviso = t => { const el = document.getElementById('kAviso'); if (el) el.textContent = t || ''; else if (t) telaInicial(t); };
+    const bloquear = on => { ocupado = on; document.querySelectorAll('[data-rot]').forEach(x => x.disabled = on); };
+    const fazer = async (rot, usarLocal) => {
       if (ocupado) return;
-      ocupado = true; document.querySelectorAll('[data-rot]').forEach(x => x.disabled = true);
+      bloquear(true);
       try {
-        const r = await rpc('ponto_registrar', { p_pin: pin, p_rotulo: b.dataset.rot }, true);
+        let pos = null;
+        if (usarLocal !== false) {
+          const loc = await localizar();
+          if (loc.erro) { bloquear(false); return telaLocal(loc.erro, () => fazer(rot, true), () => fazer(rot, false)); }
+          pos = loc.pos || null;
+        }
+        const r = await enviarBatida(pin, rot, pos);
         if (r && r.ok) return telaOk(r, dados, pin);
         if (r && r.erro === 'DUPLICADO') {
-          ocupado = false; document.querySelectorAll('[data-rot]').forEach(x => x.disabled = false);
+          bloquear(false);
           return aviso('Você já registrou "' + rotuloDe(r.rotulo) + '" às ' + r.hora + '. Aguarde 2 minutos para repetir.');
         }
-        if (r && r.erro && r.erro !== 'PIN_INVALIDO') { ocupado = false; return aviso(msgPin(r)); }
+        if (r && r.erro && r.erro !== 'PIN_INVALIDO') { bloquear(false); return aviso(msgPin(r)); }
         return telaInicial(msgPin(r));
-      } catch (e) { ocupado = false; document.querySelectorAll('[data-rot]').forEach(x => x.disabled = false); aviso(msgErro(e)); }
-    });
+      } catch (e) { bloquear(false); aviso(msgErro(e)); }
+    };
+    document.querySelectorAll('[data-rot]').forEach(b => b.onclick = () => fazer(b.dataset.rot, true));
   }
 
   /* Pedido do funcionário: batida esquecida ou errada, justificativa de atraso ou falta, ou atestado de um período.
@@ -276,11 +341,20 @@
     if (marcas.length && dados.hora && hm(dados.hora) - hm(marcas[n - 1].hora) < 2) {
       return telaInicial('Sua última batida foi às ' + marcas[n - 1].hora + '. Aguarde 2 minutos para registrar outra.');
     }
-    try {
-      const res = await rpc('ponto_registrar', { p_pin: pin, p_rotulo: SEQ[n] }, true);
-      if (res && res.ok) return telaOk(res, dados, pin);
-      return telaInicial(msgPin(res));
-    } catch (e) { return telaInicial(msgErro(e)); }
+    const fazer = async usarLocal => {
+      try {
+        let pos = null;
+        if (usarLocal) {
+          const loc = await localizar();
+          if (loc.erro) return telaLocal(loc.erro, () => fazer(true), () => fazer(false));
+          pos = loc.pos || null;
+        }
+        const res = await enviarBatida(pin, SEQ[n], pos);
+        if (res && res.ok) return telaOk(res, dados, pin);
+        return telaInicial(msgPin(res));
+      } catch (e) { return telaInicial(msgErro(e)); }
+    };
+    return fazer(true);
   }
 
   function telaOk(r, dados, pin) {
@@ -291,17 +365,18 @@
       '<p class="k-marca">' + esc(rotuloDe(r.rotulo)) + '</p>' +
       '<p class="k-grande">' + esc(r.hora) + '</p><p style="margin:4px 0"><b>' + esc(nome) + '</b> · ' + esc(r.data) + '</p>' +
       (r.nsr ? '<p class="k-rod" style="margin:4px 0">Registro nº ' + esc(r.nsr) + '</p>' : '') +
+      (r.aviso ? '<p class="k-aviso" style="margin:8px 0;text-align:center">' + esc(r.aviso) + '</p>' : '') +
       '<button class="k-tecla k-ok" id="kImp" style="min-height:60px;font-size:18px;margin-top:10px;width:100%;max-width:340px">Imprimir comprovante</button>' +
       '<button class="k-sair" id="kCorrigirOk" style="margin-top:8px">Pedir correção de batida</button>' +
-      '<p class="k-rod" id="kCont" style="margin-top:12px">Voltando em 5 segundos…</p></div>' +
+      '<p class="k-rod" id="kCont" style="margin-top:12px">Voltando em ' + (r.aviso ? 12 : 5) + ' segundos…</p></div>' +
       '<div class="so-impressao"><h3>Hotel Fazenda Oásis</h3><p>Comprovante de registro de ponto</p><p><b>' + esc(nome) + '</b></p>' +
       '<p>' + esc(rotuloDe(r.rotulo)) + '</p><p>' + esc(r.data) + ' às ' + esc(r.hora) + '</p>' + (r.nsr ? '<p>Registro nº ' + esc(r.nsr) + '</p>' : '') + '</div></div>');
     iniciarRelogio();
     document.getElementById('kImp').onclick = () => { try { window.print(); } catch (e) {} };
     document.getElementById('kCorrigirOk').onclick = () => { parar(); telaCorrecao(dados, pin); };
-    let s = 5;
+    let s = r.aviso ? 12 : 5;
     kCont = setInterval(() => { s--; const el = document.getElementById('kCont'); if (el && s > 0) el.textContent = 'Voltando em ' + s + ' segundos…'; }, 1000);
-    kVolta = setTimeout(() => telaInicial(), 5000);
+    kVolta = setTimeout(() => telaInicial(), s * 1000);
   }
 
   /* ---------------- administrador: aba Ponto ---------------- */
@@ -322,6 +397,8 @@
     finally { estado.carregando = false; }
     try { const js = await rpc('ponto_listar_jornadas'); estado.jornadas = {}; (js || []).forEach(j => { estado.jornadas[j.f] = j; }); }
     catch (e) { estado.jornadas = {}; }
+    try { estado.modelos = (await rpc('ponto_listar_modelos_jornada')) || []; }
+    catch (e) { estado.modelos = []; }
     try { estado.fech = (await rpc('ponto_listar_fechamentos')) || []; }
     catch (e) { estado.fech = []; }
     try { estado.just = (await rpc('ponto_listar_justificativas')) || []; }
@@ -449,8 +526,11 @@
     try {
       if (aba === 'corr') { estado.corr = (await rpc('ponto_listar_correcoes', {})) || []; estado.just = (await rpc('ponto_listar_justificativas', {})) || []; }
       if (aba === 'aud') estado.aud = (await rpc('ponto_auditoria_listar', { p_limite: 200 })) || [];
+      if (aba === 'geo') estado.geo = (await rpc('ponto_geo_config_obter', {})) || { ativo: false, poligono: [] };
+      if (aba === 'georev') estado.georev = (await rpc('ponto_geo_listar', { p_limite: 300 })) || [];
     } catch (e) {
       if (aba === 'corr') { estado.corr = []; estado.just = []; } if (aba === 'aud') estado.aud = [];
+      if (aba === 'geo') estado.geo = { ativo: false, poligono: [] }; if (aba === 'georev') estado.georev = [];
       estado.erroAba = msgErro(e);
     }
     if (root.render) root.render();
@@ -553,6 +633,8 @@
     if (aba === 'pres' && !estado.timerPres) estado.timerPres = setInterval(() => { estado.mes = null; carregar(); }, 30000);
     if (aba === 'corr' && estado.corr === null) carregarAba('corr');
     if (aba === 'aud' && estado.aud === null) carregarAba('aud');
+    if (aba === 'geo' && estado.geo == null) carregarAba('geo');
+    if (aba === 'georev' && estado.georev == null) carregarAba('georev');
     const lista = funcionariosAtivos();
     const link = location.origin + location.pathname + '#bater';
     const pendentes = estado.corr ? estado.corr.filter(c => c.status === 'pendente').length : 0;
@@ -568,22 +650,24 @@
     const nav = '<nav class="ponto-nav" aria-label="Menu do ponto">' +
       '<div class="pnav-cat">Frequência</div>' +
       '<div class="pnav-grp">Operação</div>' + navItem('marc', 'Espelho do mês') + navItem('dia', 'Ponto do dia') + navItem('pres', 'Presença agora') + navItem('corr', 'Correções' + (pendentes ? ' (' + pendentes + ')' : '')) +
-      '<div class="pnav-grp">Relatório</div>' + navItem('aud', 'Auditoria') +
+      '<div class="pnav-grp">Relatório</div>' + navItem('aud', 'Auditoria') + navItem('georev', 'Localização das batidas') +
       '<button class="pnav-item" data-act="pontoXlsx">Exportar planilha (Excel)</button>' +
       '<button class="pnav-item" data-act="pontoCsv">Exportar para Excel (CSV)</button>' +
       '<button class="pnav-item" data-act="pontoImprimir">Imprimir / salvar PDF</button>' +
       '<div class="pnav-cat">Pessoa</div>' +
-      '<div class="pnav-grp">Cadastro</div>' + navItem('cad', 'Funcionários e jornadas') + navItem('crachas', 'Crachás e PIN') +
+      '<div class="pnav-grp">Cadastro</div>' + navItem('cad', 'Funcionários e jornadas') + navItem('crachas', 'Crachás e PIN') + navItem('geo', 'Geolocalização') +
       '</nav>';
     let cont = '';
     if (estado.erro) cont += '<div class="alert e"><span class="ic">!</span><div>' + esc(estado.erro) + '</div></div>';
     if (estado.erroAba) cont += '<div class="alert e"><span class="ic">!</span><div>' + esc(estado.erroAba) + '</div></div>';
-    if (aba === 'cad') cont += '<div class="row mb" style="gap:8px;flex-wrap:wrap"><button class="btn pri sm" data-act="pontoJornadaTodos">Definir jornada de todos</button></div>' + listaCadastro(lista);
+    if (aba === 'cad') cont += '<div class="row mb" style="gap:8px;flex-wrap:wrap"><button class="btn pri sm" data-act="pontoJornadaTodos">Definir jornada de todos</button><button class="btn sm" data-act="pontoModelos">Modelos de jornada (' + (estado.modelos || []).length + ')</button></div>' + listaCadastro(lista);
     else if (aba === 'dia') cont += vPontoDia(lista);
     else if (aba === 'crachas') cont += vCrachas(lista);
     else if (aba === 'pres') cont += vPresenca(lista);
     else if (aba === 'corr') cont += vCorrecoes();
     else if (aba === 'aud') cont += vAuditoria();
+    else if (aba === 'geo') { cont += vGeolocalizacao(); if (estado.geo) setTimeout(montarMapaGeo, 0); }
+    else if (aba === 'georev') cont += vGeoRevisao();
     else cont += vMarcacoes(lista);
     return h + '<div class="ponto-layout">' + nav + '<div class="ponto-main">' + cont + '</div></div>';
   }
@@ -1245,14 +1329,39 @@
     return '<div class="small" style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px"><span>' + txt + '</span>' +
       '<button class="btn sm" data-act="pontoJornada" data-id="' + esc(f.id) + '" data-nome="' + esc(f.nome) + '">' + (j ? 'Alterar jornada' : 'Cadastrar jornada') + '</button></div>';
   }
+  /* Modelos de jornada: preenchem os horários; cada funcionário continua com a própria jornada. */
+  function modelosOpts() {
+    return '<option value="">Personalizada (digitar os horários)</option>' + (estado.modelos || []).map(m =>
+      '<option value="' + m.id + '">' + esc(m.nome) + ' · ' + esc(m.entrada) + ' às ' + esc(m.saida) + ' · carga ' + fmtHM(m.carga) + '</option>').join('');
+  }
+  function aplicarModelo(w, id, ids) {
+    const m = (estado.modelos || []).find(x => String(x.id) === String(id));
+    if (!m) return;
+    w.querySelector('#' + ids.ent).value = m.entrada; w.querySelector('#' + ids.sai).value = m.saida;
+    w.querySelector('#' + ids.int1).value = m.intervalo; w.querySelector('#' + ids.int2).value = m.intervalo2;
+    w.querySelector('#' + ids.int1).dispatchEvent(new Event('input'));
+  }
+  async function salvarModeloSePreenchido(w, nomeId, ids) {
+    const nome = (w.querySelector('#' + nomeId).value || '').trim();
+    if (!nome) return;
+    try {
+      await rpc('ponto_salvar_modelo_jornada', { p_nome: nome, p_entrada: w.querySelector('#' + ids.ent).value, p_saida: w.querySelector('#' + ids.sai).value,
+        p_intervalo1: +w.querySelector('#' + ids.int1).value, p_intervalo2: +w.querySelector('#' + ids.int2).value });
+      toast('Modelo "' + nome + '" salvo.');
+    } catch (e) { toast('Jornada salva, mas o modelo não: ' + msgErro(e)); }
+  }
+
   function abrirJornada(fid, nome) {
     const j = (estado.jornadas || {})[fid] || { entrada: '09:00', saida: '18:00', intervalo: 60, intervalo2: 20 };
     const w = abrirModal('<div class="mh">Jornada — ' + esc(nome) + '</div><div class="mbd">' +
-      '<label class="small" style="display:block">Entrada<input id="jEnt" type="time" value="' + esc(j.entrada) + '" style="width:100%;margin-top:3px"></label>' +
+      '<label class="small" style="display:block">Modelo de jornada<select id="jModelo" style="width:100%;margin-top:3px">' + modelosOpts() + '</select></label>' +
+      '<label class="small" style="display:block;margin-top:10px">Entrada<input id="jEnt" type="time" value="' + esc(j.entrada) + '" style="width:100%;margin-top:3px"></label>' +
       '<label class="small" style="display:block;margin-top:10px">Saída<input id="jSai" type="time" value="' + esc(j.saida) + '" style="width:100%;margin-top:3px"></label>' +
       '<label class="small" style="display:block;margin-top:10px">Intervalo 1 (minutos, ex.: almoço)<input id="jInt" type="number" min="0" max="240" value="' + j.intervalo + '" style="width:100%;margin-top:3px"></label>' +
       '<label class="small" style="display:block;margin-top:10px">Intervalo 2 (minutos, ex.: café)<input id="jInt2" type="number" min="0" max="240" value="' + (j.intervalo2 || 0) + '" style="width:100%;margin-top:3px"></label>' +
-      '<p class="small muted" id="jCarga"></p><div id="jErro" class="small" style="color:#b91c1c;min-height:16px"></div></div>' +
+      '<p class="small muted" id="jCarga"></p>' +
+      '<label class="small" style="display:block;margin-top:10px">Salvar estes horários como modelo (opcional, dê um nome)<input id="jNomeMod" maxlength="60" placeholder="ex.: Recepção 11h às 21h20" style="width:100%;margin-top:3px"></label>' +
+      '<div id="jErro" class="small" style="color:#b91c1c;min-height:16px"></div></div>' +
       '<div class="mf"><button class="btn" data-av="cancelar">Cancelar</button><button class="btn pri" data-av="ok">Salvar jornada</button></div>', true);
     const calc = () => {
       const c = hm(w.querySelector('#jSai').value) - hm(w.querySelector('#jEnt').value) - (+w.querySelector('#jInt').value || 0) - (+w.querySelector('#jInt2').value || 0);
@@ -1260,13 +1369,161 @@
     };
     ['jEnt', 'jSai', 'jInt', 'jInt2'].forEach(id => { w.querySelector('#' + id).oninput = calc; });
     calc();
+    const IDS_J = { ent: 'jEnt', sai: 'jSai', int1: 'jInt', int2: 'jInt2' };
+    w.querySelector('#jModelo').onchange = e => aplicarModelo(w, e.target.value, IDS_J);
     w.querySelector('[data-av="cancelar"]').onclick = () => fecharModal(w);
     w.querySelector('[data-av="ok"]').onclick = async () => {
       try {
         await rpc('ponto_salvar_jornada_v2', { p_funcionario: fid, p_entrada: w.querySelector('#jEnt').value, p_saida: w.querySelector('#jSai').value, p_intervalo1: +w.querySelector('#jInt').value, p_intervalo2: +w.querySelector('#jInt2').value });
+        await salvarModeloSePreenchido(w, 'jNomeMod', IDS_J);
         fecharModal(w); toast('Jornada salva.');
         await carregar(); root.render();
       } catch (e) { w.querySelector('#jErro').textContent = msgErro(e); }
+    };
+  }
+
+  /* ---------- Geolocalização (administração) ---------- */
+  const HOTEL_CENTRO = [-7.88489, -35.16878];
+  const TILES_OSM = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+  function carregarLeaflet() {
+    if (window.L && window.L.Control && window.L.Control.Draw) return Promise.resolve(window.L);
+    const css = href => { if (!document.querySelector('link[href="' + href + '"]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; document.head.appendChild(l); } };
+    css('vendor/leaflet/leaflet.css'); css('vendor/leaflet-draw/leaflet.draw.css');
+    const js = src => new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = src; sc.onload = ok; sc.onerror = () => no(new Error('mapa')); document.head.appendChild(sc); });
+    return js('vendor/leaflet/leaflet.js').then(() => js('vendor/leaflet-draw/leaflet.draw.js')).then(() => window.L);
+  }
+  function poligonoInicial() {
+    const g = estado.geo || {};
+    if ((g.poligono || []).length >= 3) return g.poligono;
+    const d = 0.0075;
+    return [[HOTEL_CENTRO[0] + d, HOTEL_CENTRO[1] - d], [HOTEL_CENTRO[0] + d, HOTEL_CENTRO[1] + d], [HOTEL_CENTRO[0] - d, HOTEL_CENTRO[1] + d], [HOTEL_CENTRO[0] - d, HOTEL_CENTRO[1] - d]];
+  }
+  let geoMapaObj = null;
+  async function montarMapaGeo() {
+    const el = document.getElementById('geoMapa');
+    if (geoMapaObj) { try { geoMapaObj.remove(); } catch (e) {} geoMapaObj = null; }
+    if (!el) return;
+    try {
+      const L = await carregarLeaflet();
+      if (!el.isConnected) return;
+      const map = L.map(el, { zoomAnimation: false }).setView(HOTEL_CENTRO, 16, { animate: false });
+      geoMapaObj = map;
+      L.tileLayer(TILES_OSM, { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+      const grupo = L.featureGroup().addTo(map);
+      grupo.addLayer(L.polygon(poligonoInicial(), { color: PRI, weight: 3, fillOpacity: 0.15 }));
+      map.fitBounds(grupo.getBounds(), { padding: [20, 20], animate: false });
+      map.addControl(new L.Control.Draw({
+        draw: { polygon: { allowIntersection: false, showArea: false, shapeOptions: { color: PRI } }, polyline: false, rectangle: false, circle: false, circlemarker: false, marker: false },
+        edit: { featureGroup: grupo, remove: false }
+      }));
+      map.on(L.Draw.Event.CREATED, e => { grupo.clearLayers(); grupo.addLayer(e.layer); });
+      el._grupo = grupo;
+      setTimeout(() => { try { if (el.isConnected) map.invalidateSize(); } catch (e) {} }, 200);
+    } catch (e) { if (el.isConnected) el.innerHTML = '<p class="small" style="padding:12px;color:#b91c1c">Não foi possível carregar o mapa neste aparelho. Verifique a conexão e tente de novo.</p>'; }
+  }
+  function vGeolocalizacao() {
+    const g = estado.geo;
+    if (!g) return '<p class="muted">Carregando área…</p>' + (estado.erroAba ? '<p class="small" style="color:#b91c1c">' + esc(estado.erroAba) + '</p>' : '');
+    const semArea = !(g.poligono || []).length;
+    return '<div class="card mb" style="padding:14px">' +
+      '<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">' +
+      '<div><b style="font-size:16px">Área autorizada do hotel</b></div>' +
+      '<label class="small" style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="geoAtivo"' + (g.ativo ? ' checked' : '') + '> Exigir localização nas batidas</label></div>' +
+      '<p class="small muted" style="margin:6px 0 0">' + (g.ativo ? 'Ativa: a batida pede a localização do celular.' : 'Desativada: as batidas funcionam como antes e nenhuma localização é pedida.') + '</p>' +
+      '<div id="geoMapa" style="height:min(60vh,460px);min-height:300px;width:100%;border-radius:10px;margin-top:12px;border:1px solid ' + BORDA + ';z-index:0"></div>' +
+      '<p class="small muted" style="margin:8px 0 0">Desenhe o contorno de toda a propriedade com o botão de polígono e arraste os pontos para ajustar.' + (semArea ? ' Ainda não há área salva: o mapa mostra um contorno aproximado, ajuste antes de salvar.' : '') + '</p>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn pri" data-act="pontoGeoSalvar">Salvar área e configuração</button>' +
+      (g.atualizado_por ? '<span class="small muted" style="align-self:center">Última alteração por ' + esc(g.atualizado_por) + '</span>' : '') + '</div></div>';
+  }
+  async function salvarArea() {
+    const el = document.getElementById('geoMapa');
+    const camada = el && el._grupo && el._grupo.getLayers()[0];
+    if (!camada) return toast('Desenhe a área do hotel no mapa.');
+    const pts = camada.getLatLngs();
+    const anel = Array.isArray(pts[0]) ? pts[0] : pts;
+    const poligono = anel.map(p => [+p.lat.toFixed(6), +p.lng.toFixed(6)]);
+    if (poligono.length < 3) return toast('A área precisa de pelo menos 3 pontos.');
+    const ativo = !!document.getElementById('geoAtivo').checked;
+    try {
+      await rpc('ponto_geo_config_salvar', { p_ativo: ativo, p_poligono: poligono });
+      toast(ativo ? 'Área salva. A localização passa a ser pedida nas batidas.' : 'Área salva. Localização desativada.');
+      await carregarAba('geo');
+    } catch (e) { toast(msgErro(e)); }
+  }
+  function vGeoRevisao() {
+    const todos = estado.georev;
+    if (!todos) return '<p class="muted">Carregando…</p>';
+    const soPend = UI.geoSoPend !== false;
+    const lista = soPend ? todos.filter(m => m.status === 'pendente') : todos;
+    const ALERTA = { precisao_baixa: 'precisão baixa', precisao_zero: 'precisão zero (sinal suspeito)', posicao_antiga: 'posição antiga', deslocamento_impossivel: 'deslocamento impossível' };
+    const SIT = { dentro: ['Dentro da área', '#e3f3ec', PRI], fora: ['Fora da área', '#fde8e8', '#b91c1c'], indisponivel: ['Sem localização', '#fdf3dc', OURO] };
+    const npend = todos.filter(m => m.status === 'pendente').length;
+    return '<div class="row mb" style="gap:8px;flex-wrap:wrap;align-items:center">' +
+      '<button class="btn sm' + (soPend ? ' pri' : '') + '" data-act="pontoGeoFiltro" data-v="pend">Pendentes (' + npend + ')</button>' +
+      '<button class="btn sm' + (!soPend ? ' pri' : '') + '" data-act="pontoGeoFiltro" data-v="todas">Todas</button></div>' +
+      (lista.length ? lista.map(m => {
+        const s = SIT[m.situacao] || [m.situacao, '#eeeeee', '#333333'];
+        const al = (m.alertas || []).map(a => ALERTA[a] || a);
+        return '<div class="card mb" style="padding:12px">' +
+          '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:flex-start"><div style="min-width:0"><b>' + esc(m.nome) + '</b> <span class="small muted">' + esc(m.dia) + ' às ' + esc(m.hora) + ' · ' + esc(rotuloDe(m.rotulo)) + '</span></div>' +
+          '<span style="border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;background:' + s[1] + ';color:' + s[2] + '">' + esc(s[0]) + '</span></div>' +
+          '<div class="small muted" style="margin-top:6px">' + (m.precisao != null ? 'Precisão do GPS: ±' + Math.round(m.precisao) + ' m' : 'Precisão não informada') + (al.length ? ' · ' + esc(al.join(', ')) : '') + '</div>' +
+          (m.obs ? '<div class="small" style="margin-top:4px">Obs.: ' + esc(m.obs) + '</div>' : '') +
+          '<div class="small muted" style="margin-top:4px">Conferência: <b>' + esc(m.status || 'sem pendência') + '</b>' + (m.revisado_por ? ' · por ' + esc(m.revisado_por) : '') + '</div>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">' +
+          (m.lat != null ? '<button class="btn sm" data-act="pontoGeoVerMapa" data-lat="' + m.lat + '" data-lng="' + m.lng + '" data-prec="' + (m.precisao || 0) + '">Ver no mapa</button>' : '') +
+          (m.status === 'pendente' ? '<button class="btn sm pri" data-act="pontoGeoRevisar" data-id="' + m.id + '" data-dec="aprovada">Aprovar</button><button class="btn sm" data-act="pontoGeoRevisar" data-id="' + m.id + '" data-dec="recusada">Recusar</button>' : '') +
+          '</div></div>';
+      }).join('') : '<div class="card empty"><b>Nenhuma marcação para conferir</b>Quando alguém bater fora da área ou sem localização, a marcação aparece aqui.</div>');
+  }
+  function verMapaMarca(lat, lng, prec) {
+    const w = abrirModal('<div class="mh">Localização da batida</div><div class="mbd"><div id="mvMapa" style="height:360px;width:100%;border-radius:10px"></div><p class="small muted" id="mvTxt"></p></div><div class="mf"><button class="btn" data-av="cancelar">Fechar</button></div>', true);
+    w.querySelector('[data-av="cancelar"]').onclick = () => fecharModal(w);
+    w.querySelector('#mvTxt').textContent = 'Coordenadas: ' + (+lat).toFixed(6) + ', ' + (+lng).toFixed(6) + (prec ? ' · precisão ±' + Math.round(prec) + ' m' : '');
+    carregarLeaflet().then(L => {
+      const map = L.map(w.querySelector('#mvMapa'), { zoomAnimation: false }).setView([+lat, +lng], 17, { animate: false });
+      L.tileLayer(TILES_OSM, { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+      if ((estado.geo && estado.geo.poligono || []).length >= 3) L.polygon(estado.geo.poligono, { color: PRI, weight: 2, fillOpacity: 0.08 }).addTo(map);
+      L.marker([+lat, +lng]).addTo(map);
+      if (prec) L.circle([+lat, +lng], { radius: +prec, color: OURO }).addTo(map);
+      setTimeout(() => { try { map.invalidateSize(); } catch (e) {} }, 150);
+    }).catch(() => { w.querySelector('#mvMapa').textContent = 'Mapa indisponível neste aparelho.'; });
+  }
+  function revisarMarca(id, dec) {
+    const w = abrirModal('<div class="mh">' + (dec === 'aprovada' ? 'Aprovar' : 'Recusar') + ' marcação</div><div class="mbd"><p class="small muted">A batida continua registrada. Esta decisão só fica anotada na conferência.</p><label class="small" style="display:block">Observação (opcional)<input id="rvObs" maxlength="200" style="width:100%;margin-top:3px"></label><div id="rvErro" class="small" style="color:#b91c1c;min-height:16px"></div></div><div class="mf"><button class="btn" data-av="cancelar">Cancelar</button><button class="btn pri" data-av="ok">Confirmar</button></div>', true);
+    w.querySelector('[data-av="cancelar"]').onclick = () => fecharModal(w);
+    w.querySelector('[data-av="ok"]').onclick = async () => {
+      try {
+        await rpc('ponto_geo_revisar', { p_id: +id, p_decisao: dec, p_obs: w.querySelector('#rvObs').value });
+        fecharModal(w); toast('Conferência registrada.'); await carregarAba('georev');
+      } catch (e) { w.querySelector('#rvErro').textContent = msgErro(e); }
+    };
+  }
+
+  /* Lista dos modelos de jornada, com exclusão (dois toques: pede confirmação). */
+  function modelosJornada() {
+    const w = abrirModal('<div class="mh">Modelos de jornada</div><div class="mbd">' +
+      '<p class="small muted">Um modelo preenche os horários de uma jornada. Cada funcionário continua com a própria jornada.</p>' +
+      '<div id="mdLista"></div><div id="mdErro" class="small" style="color:#b91c1c;min-height:16px"></div></div>' +
+      '<div class="mf"><button class="btn" data-av="cancelar">Fechar</button></div>', true);
+    const desenha = () => {
+      const l = estado.modelos || [];
+      w.querySelector('#mdLista').innerHTML = l.length ? l.map(m =>
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #e5e7eb;flex-wrap:wrap">' +
+        '<div style="min-width:0"><b>' + esc(m.nome) + '</b><div class="small muted">' + esc(m.entrada) + ' às ' + esc(m.saida) + ' · intervalos ' + m.intervalo + ' + ' + m.intervalo2 + ' min · carga ' + fmtHM(m.carga) + '</div></div>' +
+        '<button class="btn sm" data-md="excluir" data-id="' + m.id + '">Excluir</button></div>').join('')
+        : '<p class="small muted">Nenhum modelo cadastrado ainda. Ao cadastrar uma jornada, marque a opção de salvar como modelo.</p>';
+    };
+    desenha();
+    w.querySelector('[data-av="cancelar"]').onclick = () => fecharModal(w);
+    w.querySelector('#mdLista').onclick = async (ev) => {
+      const b = ev.target.closest('[data-md="excluir"]'); if (!b) return;
+      if (b.dataset.conf !== '1') { b.dataset.conf = '1'; b.textContent = 'Confirmar exclusão'; return; }
+      try {
+        await rpc('ponto_excluir_modelo_jornada', { p_id: +b.dataset.id });
+        estado.modelos = (await rpc('ponto_listar_modelos_jornada')) || [];
+        desenha(); toast('Modelo excluído.');
+      } catch (e) { w.querySelector('#mdErro').textContent = msgErro(e); }
     };
   }
 
@@ -1275,11 +1532,14 @@
     const lista = funcionariosAtivos();
     const w = abrirModal('<div class="mh">Definir jornada de todos</div><div class="mbd">' +
       '<p class="small muted">Vale para os ' + lista.length + ' funcionários ativos. Depois você pode ajustar a jornada de cada um na tela do funcionário.</p>' +
+      '<label class="small" style="display:block">Modelo de jornada<select id="tModelo" style="width:100%;margin-top:3px">' + modelosOpts() + '</select></label>' +
       '<label class="small" style="display:block">Entrada<input id="tEnt" type="time" value="11:00" style="width:100%;margin-top:3px"></label>' +
       '<label class="small" style="display:block;margin-top:8px">Saída<input id="tSai" type="time" value="21:20" style="width:100%;margin-top:3px"></label>' +
       '<label class="small" style="display:block;margin-top:8px">Intervalo 1 (minutos, ex.: almoço)<input id="tInt1" type="number" min="0" max="240" value="60" style="width:100%;margin-top:3px"></label>' +
       '<label class="small" style="display:block;margin-top:8px">Intervalo 2 (minutos, ex.: café)<input id="tInt2" type="number" min="0" max="240" value="20" style="width:100%;margin-top:3px"></label>' +
-      '<p class="small muted" id="tCarga" style="margin-top:8px"></p><div id="tErro" class="small" style="color:#b91c1c;min-height:16px"></div></div>' +
+      '<p class="small muted" id="tCarga" style="margin-top:8px"></p>' +
+      '<label class="small" style="display:block;margin-top:8px">Salvar estes horários como modelo (opcional, dê um nome)<input id="tNomeMod" maxlength="60" placeholder="ex.: Recepção 11h às 21h20" style="width:100%;margin-top:3px"></label>' +
+      '<div id="tErro" class="small" style="color:#b91c1c;min-height:16px"></div></div>' +
       '<div class="mf"><button class="btn" data-av="cancelar">Cancelar</button><button class="btn pri" data-av="ok">Salvar para todos</button></div>', true);
     const calc = () => {
       const c = hm(w.querySelector('#tSai').value) - hm(w.querySelector('#tEnt').value) - (+w.querySelector('#tInt1').value || 0) - (+w.querySelector('#tInt2').value || 0);
@@ -1287,6 +1547,8 @@
     };
     ['tEnt', 'tSai', 'tInt1', 'tInt2'].forEach(id => { w.querySelector('#' + id).oninput = calc; });
     calc();
+    const IDS_T = { ent: 'tEnt', sai: 'tSai', int1: 'tInt1', int2: 'tInt2' };
+    w.querySelector('#tModelo').onchange = e => aplicarModelo(w, e.target.value, IDS_T);
     w.querySelector('[data-av="cancelar"]').onclick = () => fecharModal(w);
     w.querySelector('[data-av="ok"]').onclick = async () => {
       const args = { p_entrada: w.querySelector('#tEnt').value, p_saida: w.querySelector('#tSai').value, p_intervalo1: +w.querySelector('#tInt1').value, p_intervalo2: +w.querySelector('#tInt2').value };
@@ -1296,6 +1558,7 @@
           await rpc('ponto_salvar_jornada_v2', Object.assign({ p_funcionario: f.id }, args));
           feitos++;
         }
+        await salvarModeloSePreenchido(w, 'tNomeMod', IDS_T);
         fecharModal(w); toast('Jornada salva para ' + feitos + ' funcionário(s).');
         await carregar(); root.render();
       } catch (e) {
@@ -1367,6 +1630,11 @@
     if (a === 'pontoNav') return navegar(+el.dataset.dir);
     if (a === 'pontoBancoLancar') return lancarBanco(el.dataset.id);
     if (a === 'pontoJornadaTodos') return jornadaTodos();
+    if (a === 'pontoModelos') return modelosJornada();
+    if (a === 'pontoGeoSalvar') return salvarArea();
+    if (a === 'pontoGeoFiltro') { UI.geoSoPend = el.dataset.v === 'pend'; return root.render(); }
+    if (a === 'pontoGeoVerMapa') return verMapaMarca(el.dataset.lat, el.dataset.lng, el.dataset.prec);
+    if (a === 'pontoGeoRevisar') return revisarMarca(el.dataset.id, el.dataset.dec);
     if (a === 'pontoVerPin' || a === 'pontoNovoPin') {
       const f = funcionariosAtivos().find(x => x.id === el.dataset.id); if (!f) return;
       if (a === 'pontoVerPin') {
@@ -1409,7 +1677,7 @@
       else toast(txt);
       return;
     }
-    if (a === 'pontoAba') { UI.pontoAba = el.dataset.aba; if (el.dataset.aba === 'corr') carregarAba('corr'); if (el.dataset.aba === 'aud') carregarAba('aud'); if (root.render) root.render(); return; }
+    if (a === 'pontoAba') { UI.pontoAba = el.dataset.aba; if (el.dataset.aba === 'corr') carregarAba('corr'); if (el.dataset.aba === 'aud') carregarAba('aud'); if (el.dataset.aba === 'geo' || el.dataset.aba === 'georev') carregarAba(el.dataset.aba); if (root.render) root.render(); return; }
     if (a === 'pontoDecidir') return decidirCorrecao(el.dataset.id, el.dataset.aprovar === '1');
     if (a === 'pontoDecidirJust') return decidirJustificativa(el.dataset.id, el.dataset.aprovar === '1');
     if (a === 'pontoXlsx') return exportarPlanilha();
