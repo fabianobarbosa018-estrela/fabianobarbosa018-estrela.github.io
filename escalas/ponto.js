@@ -1385,6 +1385,14 @@
   /* ---------- Geolocalização (administração) ---------- */
   const HOTEL_CENTRO = [-7.88489, -35.16878];
   const TILES_OSM = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+  const TILES_SAT = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+  const COR_CONTORNO = '#facc15'; // amarelo: aparece bem sobre a imagem de satélite
+  /* Satélite por padrão (dá para ver as casas); ruas disponível no seletor do canto */
+  function camadasMapa(L, map) {
+    const sat = L.tileLayer(TILES_SAT, { maxZoom: 19, attribution: 'Imagens © Esri, Maxar, Earthstar Geographics' }).addTo(map);
+    const ruas = L.tileLayer(TILES_OSM, { maxZoom: 19, attribution: '© OpenStreetMap' });
+    L.control.layers({ 'Satélite': sat, 'Ruas': ruas }, null, { collapsed: false }).addTo(map);
+  }
   function carregarLeaflet() {
     if (window.L && window.L.Control && window.L.Control.Draw) return Promise.resolve(window.L);
     const css = href => { if (!document.querySelector('link[href="' + href + '"]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; document.head.appendChild(l); } };
@@ -1408,12 +1416,12 @@
       if (!el.isConnected) return;
       const map = L.map(el, { zoomAnimation: false }).setView(HOTEL_CENTRO, 16, { animate: false });
       geoMapaObj = map;
-      L.tileLayer(TILES_OSM, { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+      camadasMapa(L, map);
       const grupo = L.featureGroup().addTo(map);
-      grupo.addLayer(L.polygon(poligonoInicial(), { color: PRI, weight: 3, fillOpacity: 0.15 }));
+      grupo.addLayer(L.polygon(poligonoInicial(), { color: COR_CONTORNO, weight: 3, fillOpacity: 0.12 }));
       map.fitBounds(grupo.getBounds(), { padding: [20, 20], animate: false });
       map.addControl(new L.Control.Draw({
-        draw: { polygon: { allowIntersection: false, showArea: false, shapeOptions: { color: PRI } }, polyline: false, rectangle: false, circle: false, circlemarker: false, marker: false },
+        draw: { polygon: { allowIntersection: false, showArea: false, shapeOptions: { color: COR_CONTORNO } }, polyline: false, rectangle: false, circle: false, circlemarker: false, marker: false },
         edit: { featureGroup: grupo, remove: false }
       }));
       map.on(L.Draw.Event.CREATED, e => { grupo.clearLayers(); grupo.addLayer(e.layer); });
@@ -1482,8 +1490,8 @@
     w.querySelector('#mvTxt').textContent = 'Coordenadas: ' + (+lat).toFixed(6) + ', ' + (+lng).toFixed(6) + (prec ? ' · precisão ±' + Math.round(prec) + ' m' : '');
     carregarLeaflet().then(L => {
       const map = L.map(w.querySelector('#mvMapa'), { zoomAnimation: false }).setView([+lat, +lng], 17, { animate: false });
-      L.tileLayer(TILES_OSM, { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
-      if ((estado.geo && estado.geo.poligono || []).length >= 3) L.polygon(estado.geo.poligono, { color: PRI, weight: 2, fillOpacity: 0.08 }).addTo(map);
+      camadasMapa(L, map);
+      if ((estado.geo && estado.geo.poligono || []).length >= 3) L.polygon(estado.geo.poligono, { color: COR_CONTORNO, weight: 2, fillOpacity: 0.12 }).addTo(map);
       L.marker([+lat, +lng]).addTo(map);
       if (prec) L.circle([+lat, +lng], { radius: +prec, color: OURO }).addTo(map);
       setTimeout(() => { try { map.invalidateSize(); } catch (e) {} }, 150);
