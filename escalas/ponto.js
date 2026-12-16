@@ -636,7 +636,7 @@
     if (aba === 'geo' && estado.geo == null) carregarAba('geo');
     if (aba === 'georev' && estado.georev == null) carregarAba('georev');
     const lista = funcionariosAtivos();
-    const link = location.origin + location.pathname + '#bater';
+    const link = location.origin + location.pathname.replace(/[^/]*$/, '') + 'bater.html'; // tela só de bater ponto (instalável)
     const pendentes = estado.corr ? estado.corr.filter(c => c.status === 'pendente').length : 0;
     const abas = [['marc', 'Marcações do mês'], ['pres', 'Presença agora'], ['corr', 'Correções' + (pendentes ? ' (' + pendentes + ')' : '')], ['aud', 'Auditoria'], ['cad', 'Cadastro']];
     let h = '<div class="row mb" style="align-items:center;flex-wrap:wrap;gap:8px"><div><h1>Ponto</h1></div>' +
