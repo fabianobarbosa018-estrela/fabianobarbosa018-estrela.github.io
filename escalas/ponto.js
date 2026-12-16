@@ -559,7 +559,7 @@
     const abas = [['marc', 'Marcações do mês'], ['pres', 'Presença agora'], ['corr', 'Correções' + (pendentes ? ' (' + pendentes + ')' : '')], ['aud', 'Auditoria'], ['cad', 'Cadastro']];
     let h = '<div class="row mb"><div><h1>Ponto</h1></div></div>';
     h += '<div class="card mb" style="padding:12px"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
-      '<div style="flex:1;min-width:200px"><div class="small muted">Tela de bater ponto (tablet ou celular do hotel)</div><div style="font-weight:700;word-break:break-all">' + esc(link) + '</div></div>' +
+      '<div style="flex:1;min-width:200px;font-weight:700;word-break:break-all;font-size:13px">' + esc(link) + '</div>' +
       '<button class="btn" data-act="pontoCopiarLink" data-link="' + esc(link) + '">Copiar link</button>' +
       '<label class="small" style="display:flex;gap:6px;align-items:center">Mês <input type="month" data-act="pontoMes" value="' + esc(mesPonto()) + '" style="padding:6px"></label></div></div>';
     garantirEstiloPonto();
@@ -1060,8 +1060,8 @@
       const t = totaisEspelho(linhasEspelho(mesPonto(), estado.marc.filter(m => m.f === f.id), (estado.snap || {})[f.id], hojeISO(), (estado.jornadas || {})[f.id] || null, diasLancadosDe(f.id)));
       a.trab += t.trab; a.extra += t.extra; a.falta += t.falta; a.atraso += t.atraso; a.incompletos += t.incompletos; return a;
     }, { trab: 0, extra: 0, falta: 0, atraso: 0, incompletos: 0 });
-    h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">' + [['Funcionários', visiveis.length], ['Horas trabalhadas', fmtHM(geral.trab)], ['Horas extras', '+' + fmtHM(geral.extra)], ['Atrasos', fmtHM(geral.atraso)], ['Faltantes', '-' + fmtHM(geral.falta)], ['Banco de horas (saldo)', (geral.extra - geral.falta >= 0 ? '+' : '-') + fmtHM(Math.abs(geral.extra - geral.falta))], ['Dias com batida faltando', geral.incompletos]]
-      .map(([k, v]) => '<span style="background:#f3f4f6;border-radius:8px;padding:6px 10px;font-size:13px"><span class="muted">' + k + ': </span><b>' + v + '</b></span>').join('') + '</div>';
+    h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:12px">' + [['Funcionários', visiveis.length, PRI], ['Horas trabalhadas', fmtHM(geral.trab), PRI], ['Horas extras', '+' + fmtHM(geral.extra), PRI], ['Atrasos', fmtHM(geral.atraso), OURO], ['Faltantes', '-' + fmtHM(geral.falta), '#b91c1c'], ['Banco de horas', (geral.extra - geral.falta >= 0 ? '+' : '-') + fmtHM(Math.abs(geral.extra - geral.falta)), PRI], ['Batidas faltando (dias)', geral.incompletos, OURO]]
+      .map(([k, v, cor]) => '<div class="card" style="padding:10px 12px;margin:0;border:1px solid ' + BORDA + '"><div class="small muted">' + k + '</div><div style="font-size:20px;font-weight:700;color:' + cor + '">' + v + '</div></div>').join('') + '</div>';
     const pinBadge = f => { const tem = estado.pins.indexOf(f.id) >= 0; return '<span style="border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;background:' + (tem ? '#e3f3ec' : '#fdf3dc') + ';color:' + (tem ? PRI : OURO) + '">' + (tem ? 'PIN definido' : 'Sem PIN') + '</span>'; };
     if (!estado.fFunc) {
       /* sem funcionário escolhido: lista de cartões, um por funcionário */
