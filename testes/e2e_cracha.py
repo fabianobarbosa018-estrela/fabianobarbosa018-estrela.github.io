@@ -33,6 +33,7 @@ with sync_playwright() as p:
     pg.locator('#modals .mbg [data-av="cancelar"]').last.click(); pg.wait_for_timeout(400)
     pg.locator('[data-act="pontoCrImprimir"]').first.click(); pg.wait_for_timeout(1500)
     check(pg.locator('#crachaImp .cracha').count() == 1, 'imprimir individual monta 1 crachá na folha')
+    if pg.locator('#crFechar').count(): pg.locator('#crFechar').click(); pg.wait_for_timeout(300)
     pg.locator('[data-act="pontoAba"][data-aba="crachas"]').first.click(); pg.wait_for_timeout(600)
     pg.locator('[data-act="pontoCrImprimirTodos"]').click(); pg.wait_for_timeout(2000)
     n = pg.locator('#crachaImp .cracha').count()

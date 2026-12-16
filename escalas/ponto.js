@@ -601,15 +601,34 @@
         '.pnav-item.on{color:' + PRI + ';font-weight:700;background:#eaf2f4}' +
         '.ponto-main{min-width:0}' +
         '#crachaImp{display:none}' +
-        '.cr-folha{display:grid;grid-template-columns:95mm 95mm;gap:3mm 4mm;justify-content:center}' +
+        '#crachaImp.ativo{display:block;position:fixed;inset:0;z-index:9999;background:#e2e8f0;overflow:auto;padding:12px;-webkit-overflow-scrolling:touch}' +
+        '.cr-info{font-size:13px;font-weight:700;color:#0f4c5c;width:100%}' +
+        '.cr-tool{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;position:sticky;top:0;background:#f1f5f9;padding:6px 0}' +
+        '#crachaImp .cr-sheet{zoom:var(--zc,1);margin:0 auto 10px;box-shadow:0 1px 6px rgba(0,0,0,.15)}' +
+        '@media print{#crachaImp .cr-sheet{zoom:1!important;margin:0;box-shadow:none}}' +
         '.cracha{width:95mm;height:62mm;box-sizing:border-box;border:1px dashed #9ca3af;border-radius:4mm;padding:4mm 5mm;display:flex;flex-direction:column;gap:1.5mm;background:#fff;color:#0f172a;break-inside:avoid;font-family:Arial,Helvetica,sans-serif;overflow:hidden}' +
         '.cr-top{display:flex;align-items:center;gap:2.5mm}.cr-top img{width:11mm;height:11mm;object-fit:contain}.cr-top b{display:block;font-size:10pt;color:' + PRI + '}.cr-top small{font-size:7pt;color:#64748b}' +
         '.cr-nome{font-size:12pt;font-weight:800;line-height:1.1}.cr-sub{font-size:8pt;color:#475569}' +
         '.cr-pin{display:flex;align-items:baseline;gap:3mm;margin-top:auto}.cr-pin small{font-size:7pt;color:#64748b;font-weight:700}.cr-pin b{font-size:26pt;letter-spacing:2mm;color:' + PRI + '}' +
         '.cr-orient{font-size:8pt;font-weight:700}.cr-foot{font-size:6.5pt;color:#64748b;line-height:1.3}.cr-assin{font-size:6.5pt;color:#334155;border-top:1px solid #e5e7eb;padding-top:1mm}' +
-        '@page{size:A4;margin:10mm}' +
-        '@media print{body.imprimir-cracha *{visibility:hidden}body.imprimir-cracha #crachaImp,body.imprimir-cracha #crachaImp *{visibility:visible}' +
-        'body.imprimir-cracha #crachaImp{display:block;position:absolute;left:0;top:0;width:100%}.cracha{border-color:#cbd5e1}}' +
+        '.cr-sheet{width:210mm;height:297mm;box-sizing:border-box;display:grid;grid-template-columns:85.6mm 85.6mm;grid-template-rows:repeat(4,54mm);justify-content:center;align-content:center;background:#fff;page-break-after:always;break-after:page;overflow:hidden}' +
+        '.cr-sheet:last-child{page-break-after:auto;break-after:auto}' +
+        '.cc{width:85.6mm;height:54mm;box-sizing:border-box;padding:0;margin:0;border:0;border-radius:0;outline:0.2mm dashed #94a3b8;outline-offset:-0.2mm;overflow:hidden;display:flex;flex-direction:column;background:#f8fbfb;font-family:Arial,Helvetica,sans-serif;color:#0f172a;break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+        '.cc-head{height:13mm;flex:0 0 13mm;background:linear-gradient(120deg,#0f4c5c,#17808f);display:flex;align-items:center;gap:3mm;padding:0 4mm;border-bottom:0.9mm solid #8a6414;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+        '.cc-logo{width:10.5mm;height:10.5mm;object-fit:contain;background:#fff;border-radius:50%;padding:0.8mm;box-sizing:border-box;flex:0 0 auto}' +
+        '.cc-hotel{color:#fff;line-height:1.15}.cc-hotel b{display:block;font-size:9pt;letter-spacing:0.2mm;text-transform:uppercase}.cc-hotel span{font-size:6.5pt;color:#f3e3b0;font-weight:700;letter-spacing:0.4mm;text-transform:uppercase}' +
+        '.cc-body{flex:1;display:flex;gap:3.5mm;padding:3mm 4mm 2mm;min-height:0;align-items:center}' +
+        '.cc-foto{width:17mm;height:21mm;flex:0 0 auto;border-radius:2mm;background:#dbeaed;border:0.4mm solid #0f4c5c;display:flex;align-items:center;justify-content:center;overflow:hidden;color:#0f4c5c;font-weight:800;font-size:13pt}' +
+        '.cc-foto img{width:100%;height:100%;object-fit:cover}' +
+        '.cc-info{min-width:0;flex:1;display:flex;flex-direction:column}' +
+        '.cc-nome{font-size:11.5pt;font-weight:800;line-height:1.05;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+        '.cc-setor{font-size:7.5pt;color:#475569;margin-top:0.6mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+        '.cc-lbl{font-size:6pt;font-weight:800;color:#8a6414;letter-spacing:0.5mm;margin-top:auto}' +
+        '.cc-pin{font-size:21pt;font-weight:800;letter-spacing:2.2mm;color:#0f4c5c;line-height:1.05;font-variant-numeric:tabular-nums}' +
+        '.cc-aviso{height:6mm;flex:0 0 6mm;background:#0f4c5c;color:#fff;font-size:5.8pt;font-weight:700;letter-spacing:0.2mm;display:flex;align-items:center;justify-content:center;text-transform:uppercase;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+        '@page{size:A4;margin:0}' +
+        '@media print{html{zoom:1!important}html,body.imprimir-cracha{margin:0!important;padding:0!important;background:#fff!important;width:210mm!important;height:auto!important;overflow:visible!important}body.imprimir-cracha > *:not(#crachaImp){display:none!important}' +
+        'body.imprimir-cracha #crachaImp,body.imprimir-cracha #crachaImp.ativo{display:block!important;position:static!important;inset:auto!important;width:210mm;margin:0;padding:0;background:#fff;overflow:visible;zoom:1!important}.cr-tool{display:none!important}.cr-sheet{zoom:1!important;margin:0!important;box-shadow:none!important}.cracha{border-color:#cbd5e1}}' +
         '@media (min-width:900px){.ponto-layout{flex-direction:row;align-items:flex-start}' +
         '.ponto-nav{flex-direction:column;align-items:stretch;flex-wrap:nowrap;width:240px;flex:0 0 240px;position:sticky;top:12px;overflow-x:visible;border-right:1px solid #e5e7eb;padding-right:8px}' +
         '.pnav-item{text-align:left}.ponto-main{flex:1}}';
@@ -969,14 +988,20 @@
   }
   function crachaHTML(f, pin) {
     const setor = typeof nomeSetor === 'function' ? nomeSetor(f.setorId) : '';
-    return '<div class="cracha">' +
-      '<div class="cr-top"><img src="logo.png" alt="Hotel Fazenda Oásis"><div><b>Hotel Fazenda Oásis</b><small>Ponto digital</small></div></div>' +
-      '<div class="cr-nome">' + esc(f.nome) + '</div>' +
-      '<div class="cr-sub">' + esc([setor, f.funcao].filter(Boolean).join(' · ')) + (f.matricula ? ' · Matrícula ' + esc(f.matricula) : '') + '</div>' +
-      '<div class="cr-pin"><small>SEU PIN</small><b>' + esc(pin) + '</b></div>' +
-      '<div class="cr-orient">Use este PIN para bater o ponto</div>' +
-      '<div class="cr-foot">Guarde este PIN. Não compartilhe com outras pessoas.<br>Emitido em ' + fmtDataBR(hojeISO()) + '</div>' +
-      '<div class="cr-assin">Entregue em ____/____/______ &nbsp; Assinatura: ______________________</div>' +
+    const ini = String(f.nome || '').trim().split(/\s+/).slice(0, 2).map(p => p[0] || '').join('').toUpperCase();
+    const foto = f.foto && /^data:image\//.test(f.foto)
+      ? '<img src="' + f.foto + '" alt="">'
+      : '<span>' + esc(ini || '?') + '</span>';
+    return '<div class="cracha cc">' +
+      '<div class="cc-head"><img class="cc-logo" src="logo.png" alt=""><div class="cc-hotel"><b>Hotel Fazenda Oásis</b><span>Ponto digital</span></div></div>' +
+      '<div class="cc-body">' +
+      '<div class="cc-foto">' + foto + '</div>' +
+      '<div class="cc-info"><div class="cc-nome">' + esc(f.nome) + '</div>' +
+      '<div class="cc-setor">' + esc(setor || f.funcao || '') + '</div>' +
+      '<div class="cc-lbl">SEU PIN DE PONTO</div>' +
+      '<div class="cc-pin">' + esc(pin) + '</div></div>' +
+      '</div>' +
+      '<div class="cc-aviso">PIN pessoal e intransferível. Não compartilhe.</div>' +
       '</div>';
   }
   async function imprimirCrachas(ids) {
@@ -1001,11 +1026,24 @@
     if (semPin.length) toast('Não impresso (sem PIN salvo, use "Gerar novo PIN"): ' + semPin.join(', '));
     let folha = document.getElementById('crachaImp');
     if (!folha) { folha = document.createElement('div'); folha.id = 'crachaImp'; document.body.appendChild(folha); }
-    folha.innerHTML = '<div class="cr-folha">' + cards.join('') + '</div>';
-    document.body.classList.add('imprimir-cracha');
-    const fim = () => { document.body.classList.remove('imprimir-cracha'); window.removeEventListener('afterprint', fim); };
-    window.addEventListener('afterprint', fim);
-    try { window.print(); } catch (e) { fim(); }
+    /* Celular bloqueia a impressão feita depois de chamadas de rede. Por isso a folha abre
+       na tela e o botão Imprimir é tocado pelo usuário, que liga a impressão no próprio toque. */
+    const folhas = [];
+    for (let k = 0; k < cards.length; k += 8) folhas.push('<div class="cr-sheet">' + cards.slice(k, k + 8).join('') + '</div>');
+    const nFolhas = folhas.length;
+    folha.innerHTML = '<div class="cr-tool"><div class="cr-info">' + cards.length + ' cartão(ões) · ' + nFolhas + ' folha(s) A4 · cartão 85,6 × 54 mm</div>' +
+      '<button type="button" class="btn" id="crImprimir">Imprimir / salvar PDF</button>' +
+      '<button type="button" class="btn sec" id="crFechar">Fechar</button></div>' + folhas.join('');
+    const ajustar = () => { const w = Math.min(1, (window.innerWidth - 24) / 793.7); folha.style.setProperty('--zc', String(w)); };
+    ajustar(); window.addEventListener('resize', ajustar);
+    folha.classList.add('ativo');
+    const fechar = () => { folha.classList.remove('ativo'); document.body.classList.remove('imprimir-cracha'); };
+    document.getElementById('crFechar').addEventListener('click', fechar);
+    document.getElementById('crImprimir').addEventListener('click', () => {
+      document.body.classList.add('imprimir-cracha');
+      window.addEventListener('afterprint', function fim() { document.body.classList.remove('imprimir-cracha'); window.removeEventListener('afterprint', fim); });
+      try { window.print(); } catch (e) { toast('Não foi possível abrir a impressão neste aparelho.'); }
+    });
   }
   function modalPin(titulo, pin, idFunc, nome) {
     const w = abrirModal('<div class="mh">' + esc(titulo) + '</div><div class="mbd" style="text-align:center">' +
