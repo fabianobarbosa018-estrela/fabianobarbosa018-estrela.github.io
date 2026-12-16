@@ -588,10 +588,10 @@
       if (document.getElementById('pontoNavCss')) return;
       const st = document.createElement('style');
       st.id = 'pontoNavCss';
-      st.textContent = '.ponto-layout{display:flex;flex-direction:column;gap:14px}' +
-        '.ponto-nav{display:flex;flex-wrap:wrap;gap:6px;align-items:center}' +
-        '.pnav-grp{width:100%;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:#64748b;margin-top:6px}' +
-        '.pnav-item{border:1px solid #d1d5db;background:#fff;border-radius:8px;padding:8px 12px;font-weight:600;font-size:14px;cursor:pointer;color:#0f172a}' +
+      st.textContent = '.ponto-layout{display:flex;flex-direction:column;gap:10px}' +
+        '.ponto-nav{display:flex;flex-wrap:nowrap;gap:6px;align-items:center;overflow-x:auto;padding-bottom:4px;-webkit-overflow-scrolling:touch}' +
+        '.pnav-grp{flex:0 0 auto;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:#64748b;padding:0 4px 0 8px;white-space:nowrap}' +
+        '.pnav-item{flex:0 0 auto;white-space:nowrap;border:1px solid #d1d5db;background:#fff;border-radius:8px;padding:8px 12px;font-weight:600;font-size:14px;cursor:pointer;color:#0f172a}' +
         '.pnav-item.on{background:' + PRI + ';color:#fff;border-color:' + PRI + '}' +
         '.ponto-main{min-width:0}' +
         '@media (min-width:900px){.ponto-layout{flex-direction:row;align-items:flex-start}' +
@@ -947,9 +947,9 @@
     if (!estado.fFunc) {
       /* sem funcionário escolhido: lista de cartões, um por funcionário */
       h += '<p class="small muted" style="margin:0 0 8px">Escolha um funcionário para ver o espelho, a jornada, os lançamentos e o banco de horas dele.</p>' +
-        '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px">' + visiveis.map(f =>
-          '<button class="card" data-act="pontoEscolherFunc" data-id="' + esc(f.id) + '" style="text-align:left;padding:10px 12px;border:1px solid ' + BORDA + ';cursor:pointer">' +
-          '<b>' + esc(f.nome) + '</b><div class="small muted">' + esc(f.funcao || '') + '</div><div style="margin-top:6px">' + pinBadge(f) + '</div></button>').join('') + '</div>';
+        '<div style="display:flex;flex-direction:column;gap:6px">' + visiveis.map(f =>
+          '<button class="card" data-act="pontoEscolherFunc" data-id="' + esc(f.id) + '" style="text-align:left;padding:9px 12px;border:1px solid ' + BORDA + ';cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;margin:0">' +
+          '<span style="min-width:0"><b>' + esc(f.nome) + '</b> <span class="small muted">' + esc(f.funcao || '') + '</span></span>' + pinBadge(f) + '</button>').join('') + '</div>';
     } else {
       const f = visiveis[0];
       if (!f) { h += '<p class="muted">Nenhum funcionário neste filtro.</p>'; return h; }
