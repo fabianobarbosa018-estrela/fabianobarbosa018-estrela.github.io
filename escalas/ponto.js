@@ -983,13 +983,22 @@
     const lista = funcionariosAtivos().filter(f => ids.indexOf(f.id) >= 0);
     if (!lista.length) { toast('Nenhum crachá para imprimir.'); return; }
     const cards = [];
-    try {
-      for (const f of lista) {
+    const semPin = [];
+    for (const f of lista) {
+      try {
         const pin = await rpc('ponto_ver_pin', { p_funcionario: f.id });
         await rpc('ponto_registrar_cracha', { p_funcionario: f.id });
         cards.push(crachaHTML(f, pin));
+      } catch (e) {
+        if (e && (e.code === 'SEM_PIN' || /SEM_PIN/.test(String(e.message || '')))) semPin.push(f.nome);
+        else { toast(msgErro(e)); return; }
       }
-    } catch (e) { toast(msgErro(e)); return; }
+    }
+    if (!cards.length) {
+      toast('Não há crachá para imprimir. Sem PIN salvo para: ' + semPin.join(', ') + '. Use "Gerar novo PIN" e imprima de novo.');
+      return;
+    }
+    if (semPin.length) toast('Não impresso (sem PIN salvo, use "Gerar novo PIN"): ' + semPin.join(', '));
     let folha = document.getElementById('crachaImp');
     if (!folha) { folha = document.createElement('div'); folha.id = 'crachaImp'; document.body.appendChild(folha); }
     folha.innerHTML = '<div class="cr-folha">' + cards.join('') + '</div>';
