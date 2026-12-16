@@ -9,7 +9,7 @@ from ponte_local import Ponte, preparar_banco
 
 BASE = "http://127.0.0.1:8765/index.html"
 falhas, erros = [], []
-PIN = "1234"
+PIN = "4826"
 
 def mes_atual_teste():
     import datetime
