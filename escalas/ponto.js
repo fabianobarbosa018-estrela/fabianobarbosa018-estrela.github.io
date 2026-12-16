@@ -557,7 +557,7 @@
     const link = location.origin + location.pathname + '#bater';
     const pendentes = estado.corr ? estado.corr.filter(c => c.status === 'pendente').length : 0;
     const abas = [['marc', 'Marcações do mês'], ['pres', 'Presença agora'], ['corr', 'Correções' + (pendentes ? ' (' + pendentes + ')' : '')], ['aud', 'Auditoria'], ['cad', 'Cadastro']];
-    let h = '<div class="row mb"><div><h1>Ponto</h1><p class="sub" style="margin:0">Cada funcionário bate o ponto com o próprio PIN de 4 dígitos, na tela de bater ponto.</p></div></div>';
+    let h = '<div class="row mb"><div><h1>Ponto</h1></div></div>';
     h += '<div class="card mb" style="padding:12px"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
       '<div style="flex:1;min-width:200px"><div class="small muted">Tela de bater ponto (tablet ou celular do hotel)</div><div style="font-weight:700;word-break:break-all">' + esc(link) + '</div></div>' +
       '<button class="btn" data-act="pontoCopiarLink" data-link="' + esc(link) + '">Copiar link</button>' +
@@ -572,13 +572,14 @@
       '<button class="pnav-item" data-act="pontoCsv">Exportar para Excel (CSV)</button>' +
       '<button class="pnav-item" data-act="pontoImprimir">Imprimir / salvar PDF</button>' +
       '<div class="pnav-cat">Pessoa</div>' +
-      '<div class="pnav-grp">Cadastro</div>' + navItem('cad', 'Funcionários e jornadas') +
+      '<div class="pnav-grp">Cadastro</div>' + navItem('cad', 'Funcionários e jornadas') + navItem('crachas', 'Crachás e PIN') +
       '</nav>';
     let cont = '';
     if (estado.erro) cont += '<div class="alert e"><span class="ic">!</span><div>' + esc(estado.erro) + '</div></div>';
     if (estado.erroAba) cont += '<div class="alert e"><span class="ic">!</span><div>' + esc(estado.erroAba) + '</div></div>';
     if (aba === 'cad') cont += '<div class="row mb" style="gap:8px;flex-wrap:wrap"><button class="btn pri sm" data-act="pontoJornadaTodos">Definir jornada de todos</button></div>' + listaCadastro(lista);
     else if (aba === 'dia') cont += vPontoDia(lista);
+    else if (aba === 'crachas') cont += vCrachas(lista);
     else if (aba === 'pres') cont += vPresenca(lista);
     else if (aba === 'corr') cont += vCorrecoes();
     else if (aba === 'aud') cont += vAuditoria();
@@ -598,6 +599,16 @@
         '.pnav-item{flex:0 0 auto;white-space:nowrap;border:0;border-radius:0;background:transparent;padding:8px 12px;font-weight:500;font-size:14px;cursor:pointer;color:#0f172a;border-bottom:1px solid #e5e7eb}' +
         '.pnav-item.on{color:' + PRI + ';font-weight:700;background:#eaf2f4}' +
         '.ponto-main{min-width:0}' +
+        '#crachaImp{display:none}' +
+        '.cr-folha{display:grid;grid-template-columns:95mm 95mm;gap:3mm 4mm;justify-content:center}' +
+        '.cracha{width:95mm;height:62mm;box-sizing:border-box;border:1px dashed #9ca3af;border-radius:4mm;padding:4mm 5mm;display:flex;flex-direction:column;gap:1.5mm;background:#fff;color:#0f172a;break-inside:avoid;font-family:Arial,Helvetica,sans-serif;overflow:hidden}' +
+        '.cr-top{display:flex;align-items:center;gap:2.5mm}.cr-top img{width:11mm;height:11mm;object-fit:contain}.cr-top b{display:block;font-size:10pt;color:' + PRI + '}.cr-top small{font-size:7pt;color:#64748b}' +
+        '.cr-nome{font-size:12pt;font-weight:800;line-height:1.1}.cr-sub{font-size:8pt;color:#475569}' +
+        '.cr-pin{display:flex;align-items:baseline;gap:3mm;margin-top:auto}.cr-pin small{font-size:7pt;color:#64748b;font-weight:700}.cr-pin b{font-size:26pt;letter-spacing:2mm;color:' + PRI + '}' +
+        '.cr-orient{font-size:8pt;font-weight:700}.cr-foot{font-size:6.5pt;color:#64748b;line-height:1.3}.cr-assin{font-size:6.5pt;color:#334155;border-top:1px solid #e5e7eb;padding-top:1mm}' +
+        '@page{size:A4;margin:10mm}' +
+        '@media print{body.imprimir-cracha *{visibility:hidden}body.imprimir-cracha #crachaImp,body.imprimir-cracha #crachaImp *{visibility:visible}' +
+        'body.imprimir-cracha #crachaImp{display:block;position:absolute;left:0;top:0;width:100%}.cracha{border-color:#cbd5e1}}' +
         '@media (min-width:900px){.ponto-layout{flex-direction:row;align-items:flex-start}' +
         '.ponto-nav{flex-direction:column;align-items:stretch;flex-wrap:nowrap;width:240px;flex:0 0 240px;position:sticky;top:12px;overflow-x:visible;border-right:1px solid #e5e7eb;padding-right:8px}' +
         '.pnav-item{text-align:left}.ponto-main{flex:1}}';
@@ -927,6 +938,74 @@
       (fechado ? '<button class="btn sm" data-act="pontoReabrir">Reabrir mês</button>'
         : '<button class="btn sm pri" data-act="pontoFechar"' + (passado ? '' : ' disabled') + '>Fechar mês</button>') + '</div>';
   }
+  /* ---------- Crachás e PIN ---------- */
+  function fmtDataBR(iso) { const p = String(iso || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : ''; }
+  function vCrachas(lista) {
+    const setores = [];
+    lista.forEach(f => { const id = String(f.setorId == null ? '' : f.setorId); if (id && setores.indexOf(id) < 0) setores.push(id); });
+    const setorNome = id => (typeof nomeSetor === 'function' ? nomeSetor(id) : '') || 'Setor ' + id;
+    const sel = estado.setorCr || '';
+    const alvo = lista.filter(f => !sel || String(f.setorId) === sel);
+    const comPin = alvo.filter(f => estado.pins.indexOf(f.id) >= 0).length;
+    let h = '<div class="card mb" style="padding:10px 12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
+      '<label class="small">Setor <select data-act="pontoCrSetor" style="padding:6px;min-width:170px"><option value="">Todos os setores</option>' +
+      setores.map(id => '<option value="' + esc(id) + '"' + (sel === id ? ' selected' : '') + '>' + esc(setorNome(id)) + '</option>').join('') + '</select></label>' +
+      '<button class="btn pri sm" data-act="pontoCrImprimirTodos" ' + (comPin ? '' : 'disabled') + '>Imprimir crachás (' + comPin + ')</button>' +
+      '<button class="btn sm" data-act="pontoGerarPins">Gerar PIN para quem não tem</button></div>';
+    if (!alvo.length) return h + '<p class="muted">Nenhum funcionário ativo.</p>';
+    h += '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px">' + alvo.map(f => {
+      const tem = estado.pins.indexOf(f.id) >= 0;
+      return '<div class="card" style="padding:10px 12px;margin:0">' +
+        '<b>' + esc(f.nome) + '</b><div class="small muted">' + esc([setorNome(f.setorId), f.funcao].filter(Boolean).join(' · ')) + '</div>' +
+        '<div class="small" style="margin-top:6px">PIN: <b>' + (tem ? '••••' : 'sem PIN') + '</b></div>' +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' +
+        (tem ? '<button class="btn sm" data-act="pontoVerPin" data-id="' + esc(f.id) + '">Ver PIN</button>' : '') +
+        '<button class="btn sm" data-act="pontoNovoPin" data-id="' + esc(f.id) + '">' + (tem ? 'Gerar novo PIN' : 'Gerar PIN') + '</button>' +
+        (tem ? '<button class="btn sm pri" data-act="pontoCrImprimir" data-id="' + esc(f.id) + '">Imprimir crachá</button>' : '') +
+        '</div></div>';
+    }).join('') + '</div>';
+    return h;
+  }
+  function crachaHTML(f, pin) {
+    const setor = typeof nomeSetor === 'function' ? nomeSetor(f.setorId) : '';
+    return '<div class="cracha">' +
+      '<div class="cr-top"><img src="logo.png" alt="Hotel Fazenda Oásis"><div><b>Hotel Fazenda Oásis</b><small>Ponto digital</small></div></div>' +
+      '<div class="cr-nome">' + esc(f.nome) + '</div>' +
+      '<div class="cr-sub">' + esc([setor, f.funcao].filter(Boolean).join(' · ')) + (f.matricula ? ' · Matrícula ' + esc(f.matricula) : '') + '</div>' +
+      '<div class="cr-pin"><small>SEU PIN</small><b>' + esc(pin) + '</b></div>' +
+      '<div class="cr-orient">Use este PIN para bater o ponto</div>' +
+      '<div class="cr-foot">Guarde este PIN. Não compartilhe com outras pessoas.<br>Emitido em ' + fmtDataBR(hojeISO()) + '</div>' +
+      '<div class="cr-assin">Entregue em ____/____/______ &nbsp; Assinatura: ______________________</div>' +
+      '</div>';
+  }
+  async function imprimirCrachas(ids) {
+    const lista = funcionariosAtivos().filter(f => ids.indexOf(f.id) >= 0);
+    if (!lista.length) { toast('Nenhum crachá para imprimir.'); return; }
+    const cards = [];
+    try {
+      for (const f of lista) {
+        const pin = await rpc('ponto_ver_pin', { p_funcionario: f.id });
+        await rpc('ponto_registrar_cracha', { p_funcionario: f.id });
+        cards.push(crachaHTML(f, pin));
+      }
+    } catch (e) { toast(msgErro(e)); return; }
+    let folha = document.getElementById('crachaImp');
+    if (!folha) { folha = document.createElement('div'); folha.id = 'crachaImp'; document.body.appendChild(folha); }
+    folha.innerHTML = '<div class="cr-folha">' + cards.join('') + '</div>';
+    document.body.classList.add('imprimir-cracha');
+    const fim = () => { document.body.classList.remove('imprimir-cracha'); window.removeEventListener('afterprint', fim); };
+    window.addEventListener('afterprint', fim);
+    try { window.print(); } catch (e) { fim(); }
+  }
+  function modalPin(titulo, pin, idFunc, nome) {
+    const w = abrirModal('<div class="mh">' + esc(titulo) + '</div><div class="mbd" style="text-align:center">' +
+      '<div class="small muted">' + esc(nome) + '</div>' +
+      '<div style="font-size:40px;letter-spacing:.3em;font-weight:800;margin:14px 0">' + esc(pin) + '</div>' +
+      '<div class="small muted">Este PIN aparece só agora e fica registrado na auditoria.</div></div>' +
+      '<div class="mf"><button class="btn" data-av="cancelar">Fechar</button><button class="btn pri" data-av="ok">Imprimir crachá</button></div>', false);
+    w.querySelector('[data-av="cancelar"]').onclick = () => fecharModal(w);
+    w.querySelector('[data-av="ok"]').onclick = () => { fecharModal(w); imprimirCrachas([idFunc]); };
+  }
   /* Ponto do dia, no formato do iFractal: um cartão por funcionário com as batidas do dia escolhido. */
   function addDiaISO(iso, n) { const t = new Date(iso + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); }
   function vPontoDia(lista) {
@@ -986,7 +1065,7 @@
     const pinBadge = f => { const tem = estado.pins.indexOf(f.id) >= 0; return '<span style="border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;background:' + (tem ? '#e3f3ec' : '#fdf3dc') + ';color:' + (tem ? PRI : OURO) + '">' + (tem ? 'PIN definido' : 'Sem PIN') + '</span>'; };
     if (!estado.fFunc) {
       /* sem funcionário escolhido: lista de cartões, um por funcionário */
-      h += '<p class="small muted" style="margin:0 0 8px">Escolha um funcionário para ver o espelho, a jornada, os lançamentos e o banco de horas dele.</p>' +
+      h += '' +
         '<div style="display:flex;flex-direction:column;gap:6px">' + visiveis.map(f =>
           '<button class="card" data-act="pontoEscolherFunc" data-id="' + esc(f.id) + '" style="text-align:left;padding:9px 12px;border:1px solid ' + BORDA + ';cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;margin:0">' +
           '<span style="min-width:0"><b>' + esc(f.nome) + '</b> <span class="small muted">' + esc(f.funcao || '') + '</span></span>' + pinBadge(f) + '</button>').join('') + '</div>';
@@ -1233,13 +1312,38 @@
     estado.fFunc = lista[j].id;
     if (root.render) root.render();
   }
-  function acao(el) {
+  async function acao(el) {
     const a = el.dataset.act;
     if (a === 'pontoDefinir') return definirPin(el.dataset.id, el.dataset.nome);
     if (a === 'pontoFiltroPres') { const k = el.dataset.k; estado.filtroPres = estado.filtroPres === k ? 'todos' : k; if (root.render) root.render(); return; }
     if (a === 'pontoNav') return navegar(+el.dataset.dir);
     if (a === 'pontoBancoLancar') return lancarBanco(el.dataset.id);
     if (a === 'pontoJornadaTodos') return jornadaTodos();
+    if (a === 'pontoVerPin' || a === 'pontoNovoPin') {
+      const f = funcionariosAtivos().find(x => x.id === el.dataset.id); if (!f) return;
+      if (a === 'pontoVerPin') {
+        try { const pin = await rpc('ponto_ver_pin', { p_funcionario: f.id }); modalPin('PIN de ' + f.nome, pin, f.id, f.nome); }
+        catch (e) { toast(msgErro(e)); }
+        return;
+      }
+      const w = abrirModal('<div class="mh">Gerar novo PIN</div><div class="mbd"><p>O PIN atual de <b>' + esc(f.nome) + '</b> e o crachá anterior deixam de funcionar. Confirmar?</p></div>' +
+        '<div class="mf"><button class="btn" data-av="cancelar">Cancelar</button><button class="btn pri" data-av="ok">Gerar novo PIN</button></div>', false);
+      w.querySelector('[data-av="cancelar"]').onclick = () => fecharModal(w);
+      w.querySelector('[data-av="ok"]').onclick = async () => {
+        try {
+          const pin = await rpc('ponto_gerar_pin_novo', { p_funcionario: f.id });
+          fecharModal(w); await carregar(); modalPin('Novo PIN de ' + f.nome, pin, f.id, f.nome);
+        } catch (e) { w.querySelector('.mbd').insertAdjacentHTML('beforeend', '<div class="small" style="color:#b91c1c">' + esc(msgErro(e)) + '</div>'); }
+      };
+      return;
+    }
+    if (a === 'pontoCrImprimir') return imprimirCrachas([el.dataset.id]);
+    if (a === 'pontoCrImprimirTodos') return imprimirCrachas(funcionariosAtivos().filter(f => !estado.setorCr || String(f.setorId) === estado.setorCr).filter(f => estado.pins.indexOf(f.id) >= 0).map(f => f.id));
+    if (a === 'pontoGerarPins') {
+      try { const lista = await rpc('ponto_gerar_pins', {}); toast((lista || []).length + ' PIN(s) gerado(s).'); await carregar(); root.render(); }
+      catch (e) { toast(msgErro(e)); }
+      return;
+    }
     if (a === 'pontoDiaNav') {
       const nd = addDiaISO(estado.diaPD || hojeISO(), +el.dataset.dir);
       if (nd.slice(0, 7) !== mesPonto()) { toast('Para outro mês, escolha o mês no topo da página.'); return; }
@@ -1274,6 +1378,7 @@
     if (t.matches('select[data-act="pontoFiltroSetor"]')) { estado.fSetor = t.value; estado.fFunc = ''; if (root.render) root.render(); }
     if (t.matches('select[data-act="pontoFiltroFunc"]')) { estado.fFunc = t.value; if (root.render) root.render(); }
     if (t.matches('input[data-act="pontoDiaBusca"]')) { estado.buscaPD = t.value; if (root.render) root.render(); }
+    if (t.matches('select[data-act="pontoCrSetor"]')) { estado.setorCr = t.value; if (root.render) root.render(); }
   });
 
   root.PONTO = {
