@@ -1081,7 +1081,7 @@
     const w = abrirModal('<div class="mh">Definir jornada de todos</div><div class="mbd">' +
       '<p class="small muted">Vale para os ' + lista.length + ' funcionários ativos. Depois você pode ajustar a jornada de cada um na tela do funcionário.</p>' +
       '<label class="small" style="display:block">Entrada<input id="tEnt" type="time" value="11:00" style="width:100%;margin-top:3px"></label>' +
-      '<label class="small" style="display:block;margin-top:8px">Saída<input id="tSai" type="time" value="20:00" style="width:100%;margin-top:3px"></label>' +
+      '<label class="small" style="display:block;margin-top:8px">Saída<input id="tSai" type="time" value="21:20" style="width:100%;margin-top:3px"></label>' +
       '<label class="small" style="display:block;margin-top:8px">Intervalo 1 (minutos, ex.: almoço)<input id="tInt1" type="number" min="0" max="240" value="60" style="width:100%;margin-top:3px"></label>' +
       '<label class="small" style="display:block;margin-top:8px">Intervalo 2 (minutos, ex.: café)<input id="tInt2" type="number" min="0" max="240" value="20" style="width:100%;margin-top:3px"></label>' +
       '<p class="small muted" id="tCarga" style="margin-top:8px"></p><div id="tErro" class="small" style="color:#b91c1c;min-height:16px"></div></div>' +
