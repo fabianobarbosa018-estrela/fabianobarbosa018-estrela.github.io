@@ -31,7 +31,7 @@ with sync_playwright() as p:
     check(P.locator('#nav').count() == 0 and 'Painel' not in txt and 'Escala' not in txt, 'não mostra nada do sistema de gestão')
     P.wait_for_timeout(1500)
     aniv = P.inner_text('#kAniv') if P.locator('#kAniv').count() else ''
-    check(_nome in aniv and 'Aniversariantes' in aniv, 'aviso de aniversariantes do mês aparece na tela (%s)' % _nome)
+    check(_nome in aniv and 'Aniversário do mês' in aniv, 'caixa Aniversário do mês aparece na tela (%s)' % _nome)
     check('(dia' in aniv and '1990' not in aniv, 'aviso mostra só nome e dia, sem ano de nascimento')
     for d in '9999':
         P.locator('[data-n="%s"]' % d).click()

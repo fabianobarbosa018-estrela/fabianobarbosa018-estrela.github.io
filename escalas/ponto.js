@@ -200,10 +200,10 @@
     iniciarRelogio();
     rpc('ponto_aniversariantes_mes', {}, true).then(lista => {
       const el = document.getElementById('kAniv');
-      if (!el || !Array.isArray(lista) || !lista.length) return;
-      const meses = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
-      const mes = meses[new Date(Date.now() - 3 * 3600 * 1000).getUTCMonth()];
-      el.innerHTML = '<b>Aniversariantes de ' + mes + '</b><br>' + lista.map(a => esc(a.nome) + ' (dia ' + a.dia + ')').join(' · ');
+      if (!el || !Array.isArray(lista)) return;
+      el.innerHTML = '<b>Aniversário do mês</b><br>' + (lista.length
+        ? lista.map(a => esc(a.nome) + ' (dia ' + a.dia + ')').join(' · ')
+        : 'Ninguém faz aniversário neste mês.');
     }).catch(() => {});
     areaAtiva().then(a => { const el = document.getElementById('kGeo'); if (el && a) el.textContent = 'Sua localização é pedida somente no momento da batida, para confirmar que você está no hotel.'; });
     const pintar = () => {
