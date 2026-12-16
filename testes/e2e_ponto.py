@@ -190,6 +190,13 @@ def rodar(modo):
         A.locator('#modals .mbg').last.locator('[data-av="ok"]').click(); A.wait_for_timeout(600)
         check('pelo menos 10 letras' in A.inner_text('#modals .mbg:last-child'), modo + ': motivo curto é recusado no banco')
         A.locator('#modals .mbg').last.locator('[data-av="cancelar"]').click(); A.wait_for_timeout(300)
+
+        # Licença de dias: férias de 2 dias começando hoje; o dia aparece no espelho com o nome do tipo e sem falta
+        A.locator('button[data-act="pontoLicencaLancar"]').first.click(); A.wait_for_timeout(500)
+        A.select_option('#lJust', 'FERIAS'); A.fill('#lQtd', '2'); A.wait_for_timeout(200)
+        check(A.input_value('#lFim') != '', modo + ': data fim calcula a partir da quantidade de dias')
+        A.locator('#modals .mbg').last.locator('[data-av="ok"]').click(); A.wait_for_timeout(900)
+        check('Licença lançada.' in A.inner_text('body') and 'Ferias' in A.inner_text('#pontoEspelho'), modo + ': licença de dias aparece no espelho')
         check('Resumo mensal de jornada' in A.inner_text('body') and 'Saldo do mês' in A.inner_text('body'), modo + ': espelho traz o resumo mensal de jornada')
         A.select_option('select[data-act="pontoFiltroFunc"]', ''); A.wait_for_timeout(600)
         check('Banco de horas' in A.inner_text('body'), modo + ': resumo mostra o banco de horas do mês')
