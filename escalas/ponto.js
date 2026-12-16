@@ -619,6 +619,8 @@
     return snap;
   }
   /* Uma linha por dia do mês. marcas: [{dia, hora, tipo, o}] ordenadas por hora. cal: {t: {dia: tipo}, f: {dia: feriado}} */
+  /* Data em que o ponto passou a ser registrado no sistema. Dias antes dela não geram saldo negativo (não há batidas para eles). */
+  const INICIO_APURACAO = '2027-01-01';
   function linhasEspelho(mes, marcas, cal, hoje, jor, lanc) {
     const porDia = {};
     (marcas || []).forEach(m => { (porDia[m.dia] = porDia[m.dia] || []).push(m); });
@@ -641,12 +643,13 @@
       if (trabalhou) sit = fer ? (dobro ? 'Feriado trabalhado · pagar em dobro' : 'Feriado trabalhado · compensado') : tp === 'folga' ? 'Trabalhou (folga)' : 'Trabalhado';
       else if (fer) sit = 'Feriado · ' + fer;
       else if (tl) sit = nomeJustificativa(tl);
-      else if (tp === 'trab' || tp === 'semvt') sit = !passou ? (dt === hoje ? 'Hoje' : 'Escalado') : (jor ? 'Falta' : 'Sem jornada cadastrada');
+      else if (tp === 'trab' || tp === 'semvt') sit = !passou ? (dt === hoje ? 'Hoje' : 'Escalado') : dt < INICIO_APURACAO ? 'Antes do início da apuração' : (jor ? 'Falta' : 'Sem jornada cadastrada');
       else sit = SIT_TIPO[tp] || '—';
       let carga = null;
       if (tp === 'trab' || tp === 'semvt' || tp === 'falta') carga = fer ? 0 : (jor ? jor.carga : null);
       else if (SEM_CARGA.indexOf(tp) >= 0 || fer) carga = 0;
       if (tl) carga = 0; /* dia justificado por licença lançada não é falta */
+      if (dt < INICIO_APURACAO) carga = null; /* antes do início da apuração: sem batida, sem saldo */
       const conta = passou && carga != null;
       const saldo = conta ? min - carga : 0;
       const atraso = jor && passou && ms.length && ms[0].tipo === 'entrada' && (tp === 'trab' || tp === 'semvt') && !fer ? Math.max(0, hm(ms[0].hora) - hm(jor.entrada)) : 0;
