@@ -775,8 +775,8 @@
       if (dt < INICIO_APURACAO) carga = null; /* antes do início da apuração: sem batida, sem saldo */
       const conta = passou && carga != null;
       const saldo = conta ? min - carga : 0;
-      const atraso = jor && passou && ms.length && ms[0].tipo === 'entrada' && (tp === 'trab' || tp === 'semvt') && !fer ? Math.max(0, hm(ms[0].hora) - hm(jor.entrada)) : 0;
-      dias.push({ dt, jorTxt: jor ? jor.entrada + '–' + jor.saida : '—', atraso, ds: DIAS_SEM[new Date(dt + 'T12:00:00').getDay()], tp, sit, ms, min, trabalhou, carga, passou,
+      const atraso = jor && !jor.flexivel && passou && ms.length && ms[0].tipo === 'entrada' && (tp === 'trab' || tp === 'semvt') && !fer ? Math.max(0, hm(ms[0].hora) - hm(jor.entrada)) : 0;
+      dias.push({ dt, jorTxt: jor ? (jor.flexivel ? 'flexível' : jor.entrada + '–' + jor.saida) : '—', atraso, ds: DIAS_SEM[new Date(dt + 'T12:00:00').getDay()], tp, sit, ms, min, trabalhou, carga, passou,
         incompleto: ms.length % 2 === 1, extra: conta && saldo > 0 ? saldo : 0, falta: conta && saldo < 0 ? -saldo : 0, dobro });
     }
     return dias;
@@ -1332,8 +1332,9 @@
   }
   function jornadaBloco(f) {
     const j = (estado.jornadas || {})[f.id];
-    const txt = j ? 'Jornada prevista: <b>' + esc(j.entrada) + ' às ' + esc(j.saida) + '</b> · intervalos ' + j.intervalo + ' + ' + (j.intervalo2 || 0) + ' min · carga ' + fmtHM(j.carga)
-      : '<b>Sem jornada cadastrada.</b> Atrasos, faltas e extras não são calculados para este funcionário.';
+    const txt = !j ? '<b>Sem jornada cadastrada.</b> Atrasos, faltas e extras não são calculados para este funcionário.'
+      : j.flexivel ? 'Horário <b>flexível</b>: o dia vale pela carga de <b>' + fmtHM(j.carga) + '</b> trabalhada, sem atraso por horário de entrada.'
+      : 'Jornada prevista: <b>' + esc(j.entrada) + ' às ' + esc(j.saida) + '</b> · intervalos ' + j.intervalo + ' + ' + (j.intervalo2 || 0) + ' min · carga ' + fmtHM(j.carga);
     return '<div class="small" style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px"><span>' + txt + '</span>' +
       '<button class="btn sm" data-act="pontoJornada" data-id="' + esc(f.id) + '" data-nome="' + esc(f.nome) + '">' + (j ? 'Alterar jornada' : 'Cadastrar jornada') + '</button></div>';
   }
