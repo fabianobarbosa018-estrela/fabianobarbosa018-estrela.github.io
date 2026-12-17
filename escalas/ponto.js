@@ -12,6 +12,12 @@
     PIN_INVALIDO: 'PIN incorreto. Tente de novo.',
     BLOQUEADO: 'Muitas tentativas erradas. Tente de novo às ',
     SEM_PIN: 'Este funcionário ainda não tem PIN. Procure o administrador.',
+    MES_FECHADO: 'Este mês já está fechado. Reabra o mês para incluir batidas.',
+    MOTIVO_OBRIGATORIO: 'Informe o motivo da inclusão.',
+    HORA_INVALIDA: 'Hora inválida.',
+    DATA_FUTURA: 'Não é possível incluir batida de dia que ainda não chegou.',
+    ROTULO_INVALIDO: 'Escolha Entrada ou Saída.',
+    FUNCIONARIO_INVALIDO: 'Funcionário não encontrado.',
     SEM_CONEXAO: 'Sem conexão com o sistema. Tente de novo em instantes.',
     SESSAO_INVALIDA: 'Sua sessão de administrador expirou. Entre de novo.',
     SEM_PERMISSAO: 'Só o administrador pode fazer isso.',
@@ -57,16 +63,15 @@
   }
 
   /* ---------------- tela pública: bater ponto (Fase 1) ---------------- */
-  const ROTULOS = [
-    { k: 'entrada', t: 'Entrada' },
-    { k: 'cafe_saida', t: 'Saída para o café' },
-    { k: 'cafe_volta', t: 'Retorno do café' },
-    { k: 'almoco_saida', t: 'Saída para o almoço' },
-    { k: 'almoco_volta', t: 'Retorno do almoço' },
-    { k: 'expediente_saida', t: 'Saída do expediente' },
-  ];
+  /* Batidas são só Entrada e Saída, como no iFractal. As entradas e saídas alternam pela ordem do dia.
+     Rótulos antigos (café e almoço) continuam no banco e são lidos como Entrada ou Saída. */
+  const BATIDAS = [{ k: 'entrada', t: 'Entrada' }, { k: 'expediente_saida', t: 'Saída' }];
+  const ENTRADAS_ANT = ['entrada', 'cafe_volta', 'almoco_volta'];
+  const SAIDAS_ANT = ['cafe_saida', 'almoco_saida', 'expediente_saida'];
   const TIPOS_PEDIDO = [{ k: 'corr', t: 'Batida esquecida ou errada' }, { k: 'atraso', t: 'Justificar atraso' }, { k: 'falta', t: 'Justificar falta' }, { k: 'atestado', t: 'Atestado (período)' }];
-  const rotuloDe = k => (ROTULOS.find(r => r.k === k) || {}).t || 'Marcação';
+  const rotuloDe = k => ENTRADAS_ANT.indexOf(k) >= 0 ? 'Entrada' : (SAIDAS_ANT.indexOf(k) >= 0 ? 'Saída' : 'Marcação');
+  /* Próxima batida pela ordem do dia: par = entrada, ímpar = saída */
+  const batidaDaVez = n => (n % 2 === 0 ? 'entrada' : 'expediente_saida');
   const hmMin = x => (+String(x).slice(0, 2)) * 60 + (+String(x).slice(3, 5));
   function totalMin(marcas) {
     let t = 0, ini = null;
@@ -233,14 +238,12 @@
     parar();
     let ocupado = false;
     const marcas = dados.marcas || [];
-    const feitos = new Set(marcas.filter(m => m.r).map(m => m.r));
-    const proxima = ROTULOS.find(r => !feitos.has(r.k));
+    const proxima = batidaDaVez(marcas.length);
     montarPublico('<div class="k-wrap">' + cabecalho() +
       '<div class="k-nome">' + esc(dados.nome) + '</div>' +
-      '<div class="k-botoes">' + ROTULOS.map(r => {
-        const reg = marcas.find(m => m.r === r.k);
-        const cls = reg ? 'k-feito' : (proxima && proxima.k === r.k ? 'k-proxima' : '');
-        const sub = reg ? reg.hora + ' ✓' : (proxima && proxima.k === r.k ? 'Próxima' : '');
+      '<div class="k-botoes">' + BATIDAS.map(r => {
+        const cls = proxima === r.k ? 'k-proxima' : '';
+        const sub = proxima === r.k ? 'Próxima' : '';
         return '<button class="k-batida ' + cls + '" data-rot="' + r.k + '"><span>' + esc(r.t) + '</span><span class="k-bh">' + esc(sub) + '</span></button>';
       }).join('') + '</div>' +
       '<div class="k-hist"><b>Marcações de hoje</b>' + (marcas.length
@@ -298,7 +301,7 @@
       campo('Tipo de pedido', '<select id="cTipo" ' + inp + '>' + TIPOS_PEDIDO.map(t => '<option value="' + t.k + '">' + esc(t.t) + '</option>').join('') + '</select>') +
       campo('Dia', '<input id="cDia" type="date" value="' + hojeS + '" min="' + menos(7) + '" max="' + hojeS + '" ' + inp + '>') +
       '<div id="cFimBloco" hidden>' + campo('Até o dia (se for mais de um)', '<input id="cDiaFim" type="date" value="" min="' + menos(30) + '" max="' + hojeS + '" ' + inp + '>') + '</div>' +
-      '<div id="cCorrBloco">' + campo('Batida', '<select id="cRot" ' + inp + '>' + ROTULOS.map(r => '<option value="' + r.k + '">' + esc(r.t) + '</option>').join('') + '</select>') +
+      '<div id="cCorrBloco">' + campo('Batida', '<select id="cRot" ' + inp + '>' + BATIDAS.map(r => '<option value="' + r.k + '">' + esc(r.t) + '</option>').join('') + '</select>') +
       campo('Hora certa', '<input id="cHora" type="time" value="' + agora + '" ' + inp + '>') + '</div>' +
       campo('Justificativa', '<textarea id="cJust" rows="3" placeholder="Ex.: esqueci de bater a saída do almoço" style="width:100%;font-size:16px;margin-top:4px"></textarea>') +
       '</div>' +
@@ -342,10 +345,8 @@
   /* Batida automática: o PIN identifica e registra a próxima marcação do dia, sem tela de escolha.
      Recusa uma segunda batida em menos de 2 minutos, para não registrar por engano. */
   async function registrarAuto(dados, pin) {
-    const SEQ = ROTULOS.map(x => x.k);
     const marcas = dados.marcas || [];
     const n = marcas.length;
-    if (n >= SEQ.length) return telaInicial('Todas as batidas de hoje já foram registradas, ' + dados.nome + '. Procure o administrador se precisar corrigir.');
     if (marcas.length && dados.hora && hm(dados.hora) - hm(marcas[n - 1].hora) < 2) {
       return telaInicial('Sua última batida foi às ' + marcas[n - 1].hora + '. Aguarde 2 minutos para registrar outra.');
     }
@@ -357,7 +358,7 @@
           if (loc.erro) return telaLocal(loc.erro, () => fazer(true), () => fazer(false));
           pos = loc.pos || null;
         }
-        const res = await enviarBatida(pin, SEQ[n], pos);
+        const res = await enviarBatida(pin, batidaDaVez(n), pos);
         if (res && res.ok) return telaOk(res, dados, pin);
         return telaInicial(msgPin(res));
       } catch (e) { return telaInicial(msgErro(e)); }
@@ -449,7 +450,7 @@
     });
     const semSaida = inicio != null;
     const dia = { dt, marcas, folga, minutos, tipo: 'outro', label: '', cor: '#6b7280', texto: '', carga: null, saldo: null,
-      batidas: marcas.map((m, i) => (m.r ? rotuloDe(m.r) : (Math.floor(i / 2) + 1) + 'º ' + (m.tipo === 'entrada' ? 'entrada' : 'saída')) + ' ' + m.hora + (m.o === 'correcao' ? ' (correção)' : '')).join(' · ') };
+      batidas: marcas.map((m, i) => (m.r ? rotuloDe(m.r) : (Math.floor(i / 2) + 1) + 'º ' + (m.tipo === 'entrada' ? 'entrada' : 'saída')) + ' ' + m.hora + (m.o === 'correcao' || m.o === 'admin' ? ' (correção)' : '')).join(' · ') };
     if (marcas.length) {
       dia.tipo = 'trab';
       dia.label = folga ? 'Trabalhou (folga)' : 'Trabalhou';
@@ -547,7 +548,7 @@
     if (!marcas.length) return { k: 'ausente', t: 'Ausente', c: '#b91c1c', bg: '#fdecec' };
     const u = marcas[marcas.length - 1];
     if (u.r === 'cafe_saida' || u.r === 'almoco_saida') return { k: 'intervalo', t: 'Em intervalo', c: OURO, bg: '#fdf3dc' };
-    if (u.r === 'expediente_saida' || (!u.r && u.tipo === 'saida')) return { k: 'encerrado', t: 'Expediente encerrado', c: '#6b7280', bg: '#f1f5f7' };
+    if (u.r === 'expediente_saida' || (!u.r && u.tipo === 'saida')) return { k: 'encerrado', t: 'Saiu', c: '#6b7280', bg: '#f1f5f7' };
     return { k: 'presente', t: 'Presente', c: PRI, bg: '#e3f3ec' };
   };
   /* Situação de hoje: sem batidas, a escala diz se é folga, férias, afastamento ou ausência */
@@ -799,7 +800,7 @@
     let h = '<div style="overflow-x:auto;-webkit-overflow-scrolling:touch;margin-top:8px"><table style="border-collapse:collapse;width:100%;min-width:760px">';
     h += '<thead><tr>' + heads.map(x => '<th style="' + TH + '">' + x + '</th>').join('') + '</tr></thead><tbody>';
     dias.forEach(d => {
-      const slots = [0, 1, 2, 3, 4, 5].map(i => d.ms[i] ? d.ms[i].hora + (d.ms[i].o === 'correcao' ? '*' : '') : '');
+      const slots = [0, 1, 2, 3, 4, 5].map(i => d.ms[i] ? d.ms[i].hora + (d.ms[i].o === 'correcao' || d.ms[i].o === 'admin' ? '*' : '') : '');
       if (d.ms.length > 6) slots[5] += ' +' + (d.ms.length - 6);
       h += '<tr' + (d.ds === 'dom' ? ' style="background:#f9fafb"' : '') + '>' +
         '<td style="' + TD + '">' + d.dt.slice(8) + '/' + d.dt.slice(5, 7) + '</td>' +
@@ -1008,6 +1009,34 @@
       '<tbody>' + linhas + '</tbody></table></div></div>';
   }
   /* Lançar no banco: só administrador. Não apaga nada; correção é outro lançamento. Não altera marcações. */
+  /* Batida esquecida: o administrador inclui a entrada ou a saída que faltou. Entra como 'admin', com motivo e
+     auditoria. Não altera nem apaga as batidas que já existem. */
+  function incluirBatida(fid) {
+    const f = funcionariosAtivos().find(x => x.id === fid);
+    const hoje = hojeISO();
+    const w = abrirModal('<div class="mh">Incluir batida esquecida</div><div class="mbd">' +
+      '<p class="small muted">' + esc(f ? f.nome : '') + '. Para corrigir uma batida errada, inclua a certa com o motivo. Nada é apagado.</p>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+      '<label class="small" style="flex:1;min-width:120px">Tipo<select id="iTipo" style="width:100%;margin-top:3px"><option value="entrada">Entrada</option><option value="expediente_saida">Saída</option></select></label>' +
+      '<label class="small" style="flex:1;min-width:140px">Data<input id="iDia" type="date" max="' + hoje + '" value="' + hoje + '" style="width:100%;margin-top:3px"></label>' +
+      '<label class="small" style="flex:1;min-width:110px">Hora<input id="iHora" type="time" style="width:100%;margin-top:3px"></label></div>' +
+      '<label class="small" style="display:block;margin-top:8px">Motivo<textarea id="iMotivo" rows="2" placeholder="Ex.: esqueceu de bater a saída" style="width:100%;margin-top:3px"></textarea></label>' +
+      '<div id="iErro" class="small" style="color:#b91c1c;min-height:16px;margin-top:6px"></div></div>' +
+      '<div class="mf"><button class="btn" data-av="cancelar">Cancelar</button><button class="btn pri" data-av="ok">Incluir</button></div>');
+    w.querySelector('[data-av="cancelar"]').onclick = () => fecharModal(w);
+    w.querySelector('[data-av="ok"]').onclick = async () => {
+      const hora = w.querySelector('#iHora').value;
+      const motivo = w.querySelector('#iMotivo').value.trim();
+      if (!hora) { w.querySelector('#iErro').textContent = 'Informe a hora.'; return; }
+      if (!motivo) { w.querySelector('#iErro').textContent = 'Informe o motivo.'; return; }
+      try {
+        const r = await rpc('ponto_incluir_batida', { p_funcionario: fid, p_dia: w.querySelector('#iDia').value, p_hora: hora, p_rotulo: w.querySelector('#iTipo').value, p_motivo: motivo });
+        if (r && r.ok === false) { w.querySelector('#iErro').textContent = MSG[r.erro] || 'Não foi possível incluir a batida.'; return; }
+        fecharModal(w); toast('Batida incluída.');
+        estado.mes = null; carregar();
+      } catch (e) { w.querySelector('#iErro').textContent = msgErro(e); }
+    };
+  }
   function lancarBanco(fid) {
     const f = funcionariosAtivos().find(x => x.id === fid);
     const hoje = hojeISO();
@@ -1221,7 +1250,8 @@
         (estado.fFunc ? '' : '') + '</div>';
       h += '<div class="row mb" style="gap:6px;flex-wrap:wrap">' + SECOES.map(([k, t]) => '<button class="btn sm' + (sec === k ? ' pri' : '') + '" data-act="pontoSecFunc" data-sec="' + k + '">' + esc(t) + '</button>').join('') + '</div>';
       if (sec === 'espelho') h += '<div id="pontoEspelho"><div class="card mb" style="padding:12px;border:1px solid ' + BORDA + '">' +
-        espelhoFuncionario(dias, cabecalhoEspelho(f), f.id) + '</div></div>';
+        espelhoFuncionario(dias, cabecalhoEspelho(f), f.id) + '</div>' +
+        '<div class="row mb"><button class="btn sm pri" data-act="pontoIncluirBatida" data-id="' + esc(f.id) + '">Incluir batida esquecida</button></div></div>';
       else if (sec === 'jornada') h += '<div id="pontoJornadaSec">' + jornadaBloco(f) + '</div>';
       else if (sec === 'lanc') h += '<div id="pontoLancSec">' + licBloco(f.id) + '</div>';
       else if (sec === 'banco') h += '<div id="pontoBancoSec">' + bancoBloco(f.id) + '</div>';
@@ -1292,7 +1322,7 @@
     estado.marc.slice().sort((x, y) => (x.f + x.dia + x.hora).localeCompare(y.f + y.dia + y.hora)).forEach(m => {
       linhas.push([nomes[m.f] || m.f, m.dia.slice(8, 10) + '/' + m.dia.slice(5, 7) + '/' + m.dia.slice(0, 4), m.hora,
         m.r ? rotuloDe(m.r) : (m.tipo === 'entrada' ? 'Entrada' : 'Saída'), m.tipo === 'entrada' ? 'Entrada' : 'Saída',
-        m.n || '', m.o === 'correcao' ? 'Correção aprovada' : 'Batida'].map(v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"').join(';'));
+        m.n || '', m.o === 'correcao' ? 'Correção aprovada' : (m.o === 'admin' ? 'Incluída pelo administrador' : 'Batida')].map(v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"').join(';'));
     });
     const blob = new Blob(['﻿' + linhas.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'ponto-' + mesPonto() + '.csv';
@@ -1646,6 +1676,7 @@
     if (a === 'pontoFiltroPres') { const k = el.dataset.k; estado.filtroPres = estado.filtroPres === k ? 'todos' : k; if (root.render) root.render(); return; }
     if (a === 'pontoNav') return navegar(+el.dataset.dir);
     if (a === 'pontoBancoLancar') return lancarBanco(el.dataset.id);
+    if (a === 'pontoIncluirBatida') return incluirBatida(el.dataset.id);
     if (a === 'pontoJornadaTodos') return jornadaTodos();
     if (a === 'pontoModelos') return modelosJornada();
     if (a === 'pontoGeoSalvar') return salvarArea();

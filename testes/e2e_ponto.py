@@ -1,5 +1,5 @@
 # Ponto v2 (Fase 1): tela de bater ponto sem lista de nomes; PIN pessoal de 8 dígitos identifica o funcionário;
-# batidas com rótulo (entrada, café, almoço, expediente); anti-duplicidade de 2 min; retorno automático em 5 s;
+# batidas só de Entrada e Saída (alternam pela ordem do dia); anti-duplicidade de 2 min; retorno automático em 5 s;
 # limite global de tentativas; administrador define PIN de 8 dígitos e vê as batidas com os nomes.
 # Banco LOCAL de teste (computador e iPhone, em subprocessos). Requer escalas/ servida em http://127.0.0.1:8765.
 import os, sys, subprocess
@@ -99,15 +99,15 @@ def rodar(modo):
         check(ponte.sql("select count(*) from esc_ponto_marcacoes where funcionario_id=%s", (fid,))[0][0] == 1, modo + ': batida em menos de 2 min não grava nada')
         F.wait_for_selector('.k-teclado', timeout=8000)
 
-        # Depois de 2 minutos, o próximo PIN registra a saída para o café
+        # Depois de 2 minutos, o próximo PIN registra a Saída (a ordem do dia alterna Entrada e Saída)
         # espera de verdade os 2 minutos (as marcações não podem ser alteradas para simular o tempo)
         F.wait_for_timeout(125000)
         teclar(F, PIN); F.wait_for_selector('text=Ponto registrado', timeout=10000)
-        check(ponte.sql("select rotulo||'/'||tipo from esc_ponto_marcacoes where funcionario_id=%s order by id desc limit 1", (fid,))[0][0] == 'cafe_saida/saida', modo + ': próxima batida é Saída para o café, sem escolher')
+        check(ponte.sql("select rotulo||'/'||tipo from esc_ponto_marcacoes where funcionario_id=%s order by id desc limit 1", (fid,))[0][0] == 'expediente_saida/saida', modo + ': próxima batida é Saída, sem escolher')
 
         # Pedido de correção pelo botão da própria confirmação (não altera nada ainda)
         F.locator('#kCorrigirOk').click(); F.wait_for_selector('#cJust')
-        F.select_option('#cRot', 'almoco_volta'); F.fill('#cJust', 'Esqueci de bater a volta do almoço')
+        F.select_option('#cRot', 'entrada'); F.fill('#cJust', 'Esqueci de bater a entrada')
         F.locator('#cEnviar').click(); F.wait_for_selector('text=Pedido enviado', timeout=10000)
         check(ponte.sql("select count(*) from esc_ponto_correcoes where funcionario_id=%s and status='pendente'", (fid,))[0][0] == 1, modo + ': pedido de correção pendente gravado')
         check(ponte.sql("select count(*) from esc_ponto_marcacoes where funcionario_id=%s", (fid,))[0][0] == 2, modo + ': pedido não altera as batidas')
@@ -151,7 +151,7 @@ def rodar(modo):
         check('Jornada prevista' in A.inner_text('body') and '09:00' in A.inner_text('body'), modo + ': espelho mostra a jornada prevista')
         check(ponte.sql("select count(*) from esc_ponto_auditoria where acao='jornada_salva' and alvo=%s", (fid,))[0][0] >= 1, modo + ': alteração de jornada fica na auditoria')
         A.locator('[data-act="pontoAba"][data-aba="corr"]').click(); A.wait_for_timeout(900)
-        check('Esqueci de bater a volta do almoço' in A.inner_text('body'), modo + ': administrador vê o pedido de correção')
+        check('Esqueci de bater a entrada' in A.inner_text('body'), modo + ': administrador vê o pedido de correção')
         A.locator('[data-act="pontoDecidir"][data-aprovar="1"]').first.click(); A.wait_for_selector('#motivoDec')
         A.locator('#modals .mbg').last.locator('[data-av="ok"]').click(); A.wait_for_timeout(900)
         check(ponte.sql("select status from esc_ponto_correcoes where funcionario_id=%s", (fid,))[0][0] == 'aprovada', modo + ': pedido aprovado')
