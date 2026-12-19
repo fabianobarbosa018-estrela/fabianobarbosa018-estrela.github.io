@@ -1953,6 +1953,7 @@ input.sw:disabled{opacity:.5;cursor:not-allowed}
     var semEscala = sems.filter(function (s) { return !escalas[s]; });
     var linhas = [];
     (o.funcionarios || []).forEach(function (f) {
+      if (f.vt && f.vt.nao) return; // "Não recebe vale-transporte": fica fora do cálculo, mesmo que ainda esteja na escala
       var naEscala = sems.some(function (s) { return escalas[s] && escalas[s].atribuicoes && escalas[s].atribuicoes[f.id]; });
       var temAj = aj[f.id] && Object.keys(aj[f.id]).some(function (d) { return d.slice(0, 7) === o.mes; });
       var temValor = dias.some(function (d) { var v = vtValorEm(f, d); return v && (v.total > 0 || (v.fixo && (v.q1 > 0 || v.q2 > 0))); });
